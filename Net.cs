@@ -10,7 +10,8 @@ namespace Drones;
 // Alone, none of this is sent.
 public class Net : Packets.NetEvent
 {
-    const byte HelloMsg = 1, SpawnMsg = 2, PoseMsg = 3, StateMsg = 4, PickAskMsg = 5, PickedMsg = 6, RemoveMsg = 7, DropMsg = 8, ClaimAskMsg = 9;
+    const byte HelloMsg = 1, SpawnMsg = 2, PoseMsg = 3, StateMsg = 4, PickAskMsg = 5, PickedMsg = 6, RemoveMsg = 7, DropMsg = 8, ClaimAskMsg = 9,
+        HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13;
 
     public static readonly Net Event = new();
     public override string Id => "Drones_Net";
@@ -54,6 +55,8 @@ public class Net : Packets.NetEvent
         p.WriteInt(d.Count);
         p.WriteFloat(d.Open);
         p.WriteByte((byte)d.Mode);
+        p.WriteFloat(d.Hp);
+        p.WriteBool(d.Wet);
     }
 
     public static void Pose(Drone d)
@@ -61,11 +64,11 @@ public class Net : Packets.NetEvent
         if (!Online) return;
         var p = Event.NewPacket(64, Out);
         p.Packet.WriteByte(PoseMsg);
-        WritePose(p.Packet, d.Id, d.Pos, d.Vel, d.Yaw, d.Cam, d.Mode, d.Spinning, d.Open, d.Battery, d.Recording);
+        WritePose(p.Packet, d.Id, d.Pos, d.Vel, d.Yaw, d.Cam, d.Mode, d.Spinning, d.Open, d.Battery, d.Hp, d.Wet);
         Event.Send(p);
     }
 
-    static void WritePose(UdpPacket p, int id, Vector3 pos, Vector3 vel, float yaw, float cam, Mode mode, float spin, float open, float battery, bool rec)
+    static void WritePose(UdpPacket p, int id, Vector3 pos, Vector3 vel, float yaw, float cam, Mode mode, float spin, float open, float battery, float hp, bool wet)
     {
         p.WriteInt(id);
         V3(p, pos);
@@ -76,7 +79,8 @@ public class Net : Packets.NetEvent
         p.WriteFloat(spin);
         p.WriteFloat(open);
         p.WriteFloat(battery);
-        p.WriteBool(rec);
+        p.WriteFloat(hp);
+        p.WriteBool(wet);
     }
 
     // What hangs under it and how full its battery is. Felt here at once; everyone else hears it.
@@ -162,6 +166,83 @@ public class Net : Packets.NetEvent
         Event.Send(p);
     }
 
+    // Hit by something: whoever flies it takes the damage (shots land on every copy, so this goes to the owner).
+    public static void Hurt(Drone d, float amount, bool blast)
+    {
+        if (d == null || d.Gone) return;
+        if (d.Local) { d.Hurt(amount, blast); return; }
+        if (!Online) return;
+        SendHurt(d.Id, amount, blast);
+    }
+
+    static void SendHurt(int id, float amount, bool blast)
+    {
+        var p = Event.NewPacket(16, Out);
+        p.Packet.WriteByte(HurtMsg);
+        p.Packet.WriteInt(id);
+        p.Packet.WriteFloat(amount);
+        p.Packet.WriteBool(blast);
+        Event.Send(p);
+    }
+
+    // Taped back together: whole, dry, on the ground, on every machine.
+    public static void Fix(Drone d)
+    {
+        if (d == null || d.Gone) return;
+        d.Repaired();
+        if (!Online) return;
+        var p = Event.NewPacket(8, Out);
+        p.Packet.WriteByte(FixMsg);
+        p.Packet.WriteInt(d.Id);
+        Event.Send(p);
+    }
+
+    // A drone blowing up: everyone sees and hears it; only here does it hurt.
+    public static void Boom(Vector3 at)
+    {
+        Fx.Blast(at, true);
+        if (!Online) return;
+        var p = Event.NewPacket(16, Out);
+        p.Packet.WriteByte(BoomMsg);
+        V3(p.Packet, at);
+        Event.Send(p);
+    }
+
+    // Flown into a creature: the host, who runs the creatures, hurts it.
+    public static void Strike(Sons.Ai.Vail.VailActor actor, float damage)
+    {
+        if (!actor || damage <= 0) return;
+        if (!Client) { Wound(actor, damage); return; }
+        var p = Event.NewPacket(20, GlobalTargets.OnlyServer);
+        p.Packet.WriteByte(StrikeMsg);
+        V3(p.Packet, actor.transform.position);
+        p.Packet.WriteFloat(damage);
+        Event.Send(p);
+    }
+
+    static void Wound(Sons.Ai.Vail.VailActor actor, float damage)
+    {
+        try { if (actor && !actor.IsDead()) actor.DamageActor(damage, false); }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    static Sons.Ai.Vail.VailActor ActorNear(Vector3 at, float within)
+    {
+        Sons.Ai.Vail.VailActor best = null;
+        var bd = within * within;
+        try
+        {
+            foreach (var a in Sons.Ai.Vail.VailActorManager.GetActiveActors())
+            {
+                if (!a) continue;
+                var s = (a.transform.position - at).sqrMagnitude;
+                if (s < bd) { bd = s; best = a; }
+            }
+        }
+        catch (Exception e) { Core.Err(e); }
+        return best;
+    }
+
     static ulong PlayerOf(BoltConnection c)
     {
         if (c == null || !PlayerTracker.Instance) return 0;
@@ -187,13 +268,13 @@ public class Net : Packets.NetEvent
                 break;
             case SpawnMsg:
             {
-                var d = new Drone { Id = packet.ReadInt(), Owner = packet.ReadULong(), Pos = V3(packet), Yaw = packet.ReadFloat(), Battery = packet.ReadFloat(), Load = packet.ReadInt(), Count = packet.ReadInt(), Open = packet.ReadFloat(), Mode = (Mode)packet.ReadByte() };
+                var d = new Drone { Id = packet.ReadInt(), Owner = packet.ReadULong(), Pos = V3(packet), Yaw = packet.ReadFloat(), Battery = packet.ReadFloat(), Load = packet.ReadInt(), Count = packet.ReadInt(), Open = packet.ReadFloat(), Mode = (Mode)packet.ReadByte(), Hp = packet.ReadFloat(), Wet = packet.ReadBool() };
                 if (Fleet.Find(d.Id) is { } known)
                 {
                     if (!known.Local) { known.Load = d.Load; known.Count = d.Count; }
                     break;
                 }
-                d.Heard(d.Pos, Vector3.zero, d.Yaw, d.Cam, d.Mode, d.Mode == Mode.Landed ? 0 : 1, d.Open, d.Battery);
+                d.Heard(d.Pos, Vector3.zero, d.Yaw, d.Cam, d.Mode, d.Mode is Mode.Landed or Mode.Broken ? 0 : 1, d.Open, d.Battery, d.Hp, d.Wet);
                 Fleet.All.Add(d);
                 d.Build();
                 if (!Client) Spawn(d, GlobalTargets.Others);
@@ -207,16 +288,16 @@ public class Net : Packets.NetEvent
                 float yaw = packet.ReadFloat(), cam = packet.ReadFloat();
                 var mode = (Mode)packet.ReadByte();
                 float spin = packet.ReadFloat(), open = packet.ReadFloat(), battery = packet.ReadFloat();
-                var rec = packet.ReadBool();
+                var hp = packet.ReadFloat();
+                var wet = packet.ReadBool();
                 var d = Fleet.Find(id);
                 if (d == null || d.Local) break;
-                d.Heard(pos, vel, yaw, cam, mode, spin, open, battery);
-                d.Recording = rec;
+                d.Heard(pos, vel, yaw, cam, mode, spin, open, battery, hp, wet);
                 if (!Client)
                 {
                     var p = Event.NewPacket(64, GlobalTargets.Others);
                     p.Packet.WriteByte(PoseMsg);
-                    WritePose(p.Packet, id, pos, vel, yaw, cam, mode, spin, open, battery, rec);
+                    WritePose(p.Packet, id, pos, vel, yaw, cam, mode, spin, open, battery, hp, wet);
                     Event.Send(p);
                 }
                 break;
@@ -259,6 +340,51 @@ public class Net : Packets.NetEvent
                     p.Packet.WriteInt(id);
                     Event.Send(p);
                 }
+                break;
+            }
+            case HurtMsg:
+            {
+                var id = packet.ReadInt();
+                var amount = packet.ReadFloat();
+                var blast = packet.ReadBool();
+                var d = Fleet.Find(id);
+                if (d == null) break;
+                if (d.Local) d.Hurt(amount, blast);
+                else if (!Client) SendHurt(id, amount, blast);
+                break;
+            }
+            case FixMsg:
+            {
+                var id = packet.ReadInt();
+                var d = Fleet.Find(id);
+                if (d != null) d.Repaired();
+                if (!Client)
+                {
+                    var p = Event.NewPacket(8, GlobalTargets.Others);
+                    p.Packet.WriteByte(FixMsg);
+                    p.Packet.WriteInt(id);
+                    Event.Send(p);
+                }
+                break;
+            }
+            case BoomMsg:
+            {
+                var at = V3(packet);
+                Fx.Blast(at, false);
+                if (!Client)
+                {
+                    var p = Event.NewPacket(16, GlobalTargets.Others);
+                    p.Packet.WriteByte(BoomMsg);
+                    V3(p.Packet, at);
+                    Event.Send(p);
+                }
+                break;
+            }
+            case StrikeMsg when !Client:
+            {
+                var at = V3(packet);
+                var dmg = Mathf.Min(packet.ReadFloat(), 200);
+                if (ActorNear(at, 2.5f) is { } a) Wound(a, dmg);
                 break;
             }
             case DropMsg:

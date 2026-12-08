@@ -13,7 +13,7 @@ public static class Pilot
     // Tests fly without a keyboard: strafe, climb, forward, turn (deg/s).
     public static Vector4? Auto;
     public static float MouseSens = 0.09f, PadSens = 150, Fov = 84, HoldToBlow = 1.1f;
-    public static readonly Mode[] Cycle = { Mode.Hover, Mode.Follow, Mode.Orbit, Mode.Bird, Mode.Return, Mode.Patrol };
+    public static readonly Mode[] Cycle = { Mode.Hover, Mode.Follow, Mode.Orbit, Mode.Bird, Mode.Return };
     static Camera _cam, _main;
     static int _mask;
     static float _health, _pressAt = -1, _enteredAt, _findAt;
@@ -32,7 +32,7 @@ public static class Pilot
         {
             var mine = Fleet.Mine;
             if (mine != null) return mine;
-            if (Time.time < _findAt) return _near is { Gone: false } n ? n : null;
+            if (Time.time < _findAt) return _near is { Gone: false, Broken: false } n ? n : null;
             _findAt = Time.time + 0.5f;
             _near = null;
             var me = LocalPlayer.Transform;
@@ -40,11 +40,11 @@ public static class Pilot
             var best = Drone.Range * Drone.Range * 0.49f;
             foreach (var d in Fleet.All)
             {
-                if (d.Gone || d.Packing || d.Owner != 0 && Core.PlayerById(d.Owner)) continue;
+                if (d.Gone || d.Packing || d.Broken || d.Owner != 0 && Core.PlayerById(d.Owner)) continue;
                 var s = (d.Pos - me.position).sqrMagnitude;
                 if (s < best) { best = s; _near = d; }
             }
-            return _near;
+            return _near is { Broken: false } ok ? ok : null;
         }
     }
 
@@ -83,7 +83,6 @@ public static class Pilot
             if (d.Owner != Net.Me) { Net.ClaimAsk(d); return; }
             var i = Array.IndexOf(Cycle, d.Mode);
             var next = Cycle[(i + 1) % Cycle.Length];
-            if (next == Mode.Patrol && d.Route.Count < 2) next = Cycle[0];
             d.SetMode(next);
             Fx.UiClick();
             Legend.Pulse();
@@ -134,6 +133,7 @@ public static class Pilot
         _mask = _main.cullingMask;
         _main.cullingMask = 0;
         Lock(true);
+        Hud(false);
         Osd.Cut(0.45f);
         Fx.UiClick();
     }
@@ -147,6 +147,7 @@ public static class Pilot
         if (_main) _main.cullingMask = _mask;
         _main = null;
         Lock(false);
+        if (d != null) Hud(true);
         if (d != null)
         {
             d.Stick = Vector3.zero;
@@ -170,6 +171,13 @@ public static class Pilot
             else fp.UnLockView();
             fp.MovementLocked = on;
         }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    // The camera's picture is the drone's: the player's own HUD (map, vitals) goes away meanwhile, as in a cutscene.
+    static void Hud(bool on)
+    {
+        try { Sons.Gui.UiManager.SetShowHud(on); }
         catch (Exception e) { Core.Err(e); }
     }
 
@@ -242,13 +250,6 @@ public static class Pilot
                 if (Time.time - _pressAt < 0.3f) Payload.Drop(d);
                 _pressAt = -1;
             }
-        }
-        if (map.Reload.WasPressedThisFrame())
-        {
-            if (d.Recording) d.Recording = false;
-            else d.StartRoute();
-            Fx.UiClick();
-            Legend.Pulse();
         }
         if (map.Take.WasPerformedThisFrame()) Exit(false);
     }

@@ -21,7 +21,9 @@ public static class Items
     const string Container = "DronesModel", Hitbox = "DronesHitbox";
 
     // The controller in the hands: where it sits under the binoculars' renderable, so its screen faces the eyes.
-    public static Vector3 HeldPos = new(0, 0.02f, 0.03f), HeldRot = new(82, 180, 0);
+    // Held up facing the eyes: fingers over the top edge behind it, thumbs on its face by the sticks.
+    public static Vector3 HeldPos = new(0, -0.01f, 0.03f), HeldRot = new(130, 180, 0);
+    public static float HeldScale = 1;
     public static Vector3 DroneSlot = new(0.9f, 0, -0.35f), CtrlSlot = new(0.55f, 0, -0.35f);
     public static float DroneInvScale = 1.3f, CtrlInvScale = 1.3f;
 
@@ -105,10 +107,10 @@ public static class Items
     public static void Place()
     {
         foreach (var t in ItemDatabaseManager.ItemById(CtrlId)._heldPrefab.GetComponentsInChildren<Transform>(true))
-            if (t.name == Container) t.SetLocalPositionAndRotation(HeldPos, Quaternion.Euler(HeldRot));
+            if (t.name == Container) { t.SetLocalPositionAndRotation(HeldPos, Quaternion.Euler(HeldRot)); t.localScale = Vector3.one * HeldScale; }
         if (Holding && LocalPlayer.Inventory.RightHandItem?.ItemObject is { } live)
             foreach (var t in live.GetComponentsInChildren<Transform>(true))
-                if (t.name == Container) t.SetLocalPositionAndRotation(HeldPos, Quaternion.Euler(HeldRot));
+                if (t.name == Container) { t.SetLocalPositionAndRotation(HeldPos, Quaternion.Euler(HeldRot)); t.localScale = Vector3.one * HeldScale; }
     }
 
     // The props Endnight left on the island: a drone (open) and a controller with its little screen.
@@ -290,12 +292,30 @@ public static class Items
     static readonly int IdHash = Animator.StringToHash("RightHandHeldItemId"), IdFloatHash = Animator.StringToHash("RightHandHeldItemIdFloat");
 
     // The arms pick their pose by item id: with the controller they hold it like the binoculars.
+    // The game only clears that pose if it still reads the controller's id, so once it is put away we clear ours.
+    static bool _posed;
+
     public static void Tick()
     {
         var an = LocalPlayer.Animator;
-        if (!an || an.GetInteger(IdHash) != CtrlId) return;
-        an.SetInteger(IdHash, Binoculars);
-        an.SetFloat(IdFloatHash, Binoculars);
+        if (!an) return;
+        var id = an.GetInteger(IdHash);
+        if (id == CtrlId)
+        {
+            an.SetInteger(IdHash, Binoculars);
+            an.SetFloat(IdFloatHash, Binoculars);
+            _posed = true;
+        }
+        else if (_posed && !Holding)
+        {
+            _posed = false;
+            var held = LocalPlayer.Inventory ? LocalPlayer.Inventory.RightHandItem?._itemID ?? 0 : 0;
+            if (id == Binoculars && held != Binoculars)
+            {
+                an.SetInteger(IdHash, held);
+                an.SetFloat(IdFloatHash, held);
+            }
+        }
     }
 
     public static void Give()

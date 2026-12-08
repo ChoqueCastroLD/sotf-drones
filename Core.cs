@@ -64,6 +64,8 @@ public static class Core
         RefreshPlayers();
         Items.Init();
         Fleet.Open();
+        Fx.Preload();
+        Trees.Build();
         if (Net.Client) Net.Hello();
     }
 
@@ -73,6 +75,7 @@ public static class Core
         InGame = false;
         Pilot.Reset();
         Fleet.Close();
+        Trees.Close();
         Hand.Clear();
         Osd.Clear();
         Legend.Clear();
@@ -133,7 +136,10 @@ public static class Core
         return d > 0.05f ? g.y + d : float.NegativeInfinity;
     }
 
-    static int _solid = -1;
+    static int _solid = -1, _creatures = -1;
+
+    // What a drone can fly into that lives: the creatures (the players are not on it).
+    public static int Creatures => _creatures != -1 ? _creatures : _creatures = LayerMask.GetMask("Character");
 
     // What a drone bumps into: the world and buildings, not players, creatures, pickups, triggers or water.
     public static int Solid
@@ -165,6 +171,7 @@ public static class Tunables
         if (f == null) { Core.Log("no field " + w[0]); return; }
         var v = w.Skip(1).Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         object value = f.FieldType == typeof(Vector3) ? new Vector3(v[0], v[1], v.Length > 2 ? v[2] : 0)
+            : f.FieldType == typeof(Vector2) ? new Vector2(v[0], v.Length > 1 ? v[1] : v[0])
             : f.FieldType == typeof(int) ? (int)v[0] : f.FieldType == typeof(bool) ? v[0] != 0 : v[0];
         f.SetValue(null, value);
         Core.Log($"{w[0]} = {value}");

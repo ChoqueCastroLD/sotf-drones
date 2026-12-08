@@ -142,4 +142,135 @@ public static class Fx
         foreach (var r in root.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         return root;
     }
+
+    // ---------------------------------------------------------------- the game's own smoke, sparks and blast
+
+    public const int Smoke = 1, Sparks = 2;
+    // A wreck's smoke: puffs a second, their size, how fast they leave it, how they float up (the campfire's own pull
+    // is strong; a small negative share of it lifts), how long they last, how dark (0 black) and how thick.
+    public static float SmokeRate = 24, SmokeSize = 8, SmokeRise = 0.5f, SmokeLift = -0.05f, SmokeLife = 6, SmokeGray = 0.06f, SmokeAlpha = 1.8f;
+    static GameObject _smokeFx, _sparksFx, _blastFx;
+    static Material _smokeMat;
+    static bool _found;
+    public static float BlastScale = 0.45f, BlastRadius = 0.35f;
+
+    // Looked up once a game is loaded, so a crash never waits on a search.
+    public static void Preload()
+    {
+        if (_found) return;
+        _found = true;
+        try
+        {
+            var g = ItemDatabaseManager.ItemById(382)?._ammoProperties?.ProjectileInfo?.impactObject;
+            var bomb = g ? g.GetComponentInChildren<global::Bomb>(true) : null;
+            _blastFx = bomb ? bomb.Explosion : null;
+            // The campfire's smoke makes a thin rising plume; the grenade's lingering cloud is the fallback.
+            foreach (var ps in Resources.FindObjectsOfTypeAll<ParticleSystem>())
+            {
+                if (!ps || ps.gameObject.scene.IsValid()) continue;
+                if (ps.name == "ElectricalSparks" && !_sparksFx) _sparksFx = ps.gameObject;
+                if (ps.name == "SmokeParticle" && ps.transform.root.name == "FireSphereParticles" && !_smokeFx) _smokeFx = ps.gameObject;
+            }
+            if (!_smokeFx && _blastFx)
+                foreach (var ps in _blastFx.GetComponentsInChildren<ParticleSystem>(true))
+                    if (ps.name == "GrenadeExplosionSmokeLinger") { _smokeFx = ps.gameObject; break; }
+            // (Its own material is a faint wisp meant for many puffs together, and fades out up close: made dark and thick.)
+            var mat = _smokeFx ? _smokeFx.GetComponent<ParticleSystemRenderer>()?.sharedMaterial : null;
+            if (mat)
+            {
+                _smokeMat = new Material(mat) { name = "DroneSmoke" };
+                _smokeMat.SetFloat("_MultiplyAlpha", SmokeAlpha);
+                _smokeMat.SetColor("_BaseColor", new Color(SmokeGray, SmokeGray, SmokeGray, 1));
+                _smokeMat.SetFloat("_FadeStart", 1);
+                _smokeMat.SetFloat("_InverseFade", 1);
+            }
+            Core.Log($"fx smoke={(_smokeFx ? _smokeFx.transform.root.name : "none")} sparks={(bool)_sparksFx} blast={(bool)_blastFx}");
+        }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    // A running effect on a drone while it is wanted; let go of (it fades out on its own) when not.
+    // (amount: how much smoke, 1 for a wreck; changed on the running one only when it changes.)
+    public static void Attach(ref Transform fx, int kind, Transform parent, bool want, float amount = 1)
+    {
+        if (!want)
+        {
+            if (!fx) return;
+            foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true)) ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            Object.Destroy(fx.gameObject, 6);
+            fx = null;
+            return;
+        }
+        if (fx || !parent) return;
+        var src = kind == Smoke ? _smokeFx : _sparksFx;
+        if (!src) return;
+        try
+        {
+            var go = Object.Instantiate(src, parent);
+            go.name = kind == Smoke ? "DroneSmoke" : "DroneSparks";
+            go.transform.localPosition = new Vector3(0, 0.08f, 0);
+            go.transform.localRotation = Quaternion.Euler(-90, 0, 0);
+            // (A small scale also shrinks where the puffs start: they come out of the drone, not round it; the size makes up for it.)
+            go.transform.localScale = Vector3.one * (kind == Smoke ? 0.1f : 0.6f);
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                main.loop = true;
+                // Smoke trails behind as it flies rather than riding along.
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                if (kind == Smoke)
+                {
+                    main.startSizeMultiplier = SmokeSize;
+                    main.startSpeedMultiplier = SmokeRise;
+                    main.startLifetimeMultiplier = SmokeLife;
+                    main.gravityModifierMultiplier = SmokeLift;
+                    // (Its cap is for a campfire's few puffs: a thick plume would stop at it and leave the drone bare.)
+                    main.maxParticles = 600;
+                    if (_smokeMat) ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = _smokeMat;
+                }
+                ps.Play(true);
+            }
+            go.SetActive(true);
+            fx = go.transform;
+            if (kind == Smoke) Amount(fx, amount);
+        }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    // How thick a running smoke is (a hurt drone's thin trail, a wreck's plume).
+    public static void Amount(Transform fx, float amount)
+    {
+        if (!fx) return;
+        foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            var em = ps.emission;
+            em.enabled = true;
+            // (Its own rate is a curve the multiplier cannot lift from nothing: set outright.)
+            em.rateOverTime = new ParticleSystem.MinMaxCurve(SmokeRate * amount);
+        }
+    }
+
+    // A drone going up: the grenade's own blast, small. Only the drone's owner deals the damage.
+    public static void Blast(Vector3 at, bool hurts)
+    {
+        if (!_blastFx) return;
+        try
+        {
+            var go = Object.Instantiate(_blastFx, at, Quaternion.identity);
+            go.transform.localScale = Vector3.one * BlastScale;
+            if (go.GetComponent<Explode>() is { } ex)
+            {
+                ex._radius *= BlastRadius;
+                ex._explosiveForceMultiplier *= 0.4f;
+                if (!hurts) ex.enabled = false;
+            }
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                main.startSizeMultiplier *= BlastScale;
+            }
+            go.SetActive(true);
+        }
+        catch (Exception e) { Core.Err(e); }
+    }
 }

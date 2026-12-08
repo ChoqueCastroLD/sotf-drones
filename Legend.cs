@@ -215,8 +215,8 @@ public static class Legend
         string icon, title;
         if (d != null)
         {
-            icon = d.Recording ? "rec" : "manual";
-            title = d.Recording ? Lang.T(Lang.Record) : Lang.T(Lang.Manual);
+            icon = "manual";
+            title = Lang.T(Lang.Manual);
             lines.Add((Ahead(Axis(map.Vertical, "S/W")) + " " + Axis(map.Horizontal, "A/D"), Lang.T(Lang.Move)));
             lines.Add((Key(map.Jump, "Space") + "/" + Key(map.Crouch, "C"), Lang.T(Lang.UpDown)));
             lines.Add((Key(map.Run, "Shift"), Lang.T(Lang.Boost)));
@@ -225,7 +225,6 @@ public static class Legend
                 lines.Add((Key(map.PrimaryAction, "LMB"), Lang.T(Lang.Drop)));
                 lines.Add((Key(map.PrimaryAction, "LMB"), Lang.T(Lang.Detonate)));
             }
-            lines.Add((Key(map.Reload, "R"), Lang.T(d.Recording ? Lang.SaveRoute : Lang.Record)));
             lines.Add((Key(map.Take, "E"), Lang.T(Lang.Back)));
         }
         else
@@ -270,7 +269,6 @@ public static class Legend
         Drones.Mode.Orbit => "orbit",
         Drones.Mode.Bird => "bird",
         Drones.Mode.Return => "return",
-        Drones.Mode.Patrol => "patrol",
         Drones.Mode.Manual => "manual",
         _ => "drone",
     };

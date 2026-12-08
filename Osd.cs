@@ -15,7 +15,7 @@ public static class Osd
     static CanvasGroup _group;
     static RawImage _noise, _payloadIcon;
     static Texture2D _noiseTex;
-    static TextMeshProUGUI _mode, _rec, _battery, _signal, _stats, _center, _payload;
+    static TextMeshProUGUI _mode, _warn, _battery, _signal, _stats, _center, _payload;
     static Image _batteryFill, _armFill;
     static RectTransform _marker, _arm;
     static readonly Image[] _bars = new Image[4];
@@ -111,8 +111,8 @@ public static class Osd
         Box("CrossV", t, mid, Vector2.zero, new Vector2(2, 26), Line);
 
         _mode = Text("Mode", t, new Vector2(0, 1), new Vector2(150, -120), 30, TextAlignmentOptions.TopLeft);
-        _rec = Text("Rec", t, new Vector2(0, 1), new Vector2(150, -160), 26, TextAlignmentOptions.TopLeft);
-        _rec.color = new Color(1, 0.25f, 0.2f, 1);
+        _warn = Text("Warn", t, new Vector2(0, 1), new Vector2(150, -160), 26, TextAlignmentOptions.TopLeft);
+        _warn.color = new Color(1, 0.25f, 0.2f, 1);
         _battery = Text("Battery", t, new Vector2(1, 1), new Vector2(-150, -120), 26, TextAlignmentOptions.TopRight);
         var bat = Box("BatteryBox", t, new Vector2(1, 1), new Vector2(-150, -158), new Vector2(120, 22), new Color(1, 1, 1, 0.6f)).rectTransform;
         Box("BatteryIn", bat, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(116, 18), new Color(0, 0, 0, 0.7f));
@@ -202,9 +202,10 @@ public static class Osd
         }
         _center.gameObject.SetActive(true);
 
-        var mode = d.Recording ? Lang.T(Lang.Record) : ModeName(d.Mode);
+        var mode = ModeName(d.Mode);
         if (mode != _sig) { _sig = mode; _mode.text = mode; }
-        _rec.text = d.Recording && Mathf.Repeat(Time.time, 1) < 0.6f ? "● " + Lang.T(Lang.Rec) + $"  {d.Route.Count / 4f:0}s" : "";
+        // Hurt: a red warning that blinks faster the closer it is to falling out of the sky.
+        _warn.text = d.Hp < 0.75f && Mathf.Repeat(Time.time * (d.Hp < 0.35f ? 2.5f : 1), 1) < 0.6f ? "▲ " + Lang.T(Lang.Damaged) + $"  {Mathf.RoundToInt(d.Hp * 100)}%" : "";
         var pct = Mathf.RoundToInt(d.Battery * 100);
         _battery.text = pct + "%";
         var low = d.Battery < 0.15f;
@@ -261,7 +262,7 @@ public static class Osd
         Mode.Orbit => Lang.T(Lang.Orbit),
         Mode.Bird => Lang.T(Lang.Bird),
         Mode.Return => Lang.T(Lang.Return),
-        Mode.Patrol => Lang.T(Lang.Patrol),
+        Mode.Broken => Lang.T(Lang.Broken),
         Mode.Manual => Lang.T(Lang.Manual),
         _ => Lang.T(Lang.Landed),
     };

@@ -1,6 +1,6 @@
 # Drones
 
-Craft an FPV drone and its controller. Fly it through its own camera, send it to hover, follow you, circle a spot or watch from high above, record a patrol route, and drop grenades, molotovs and time bombs on whatever is below.
+Craft an FPV drone and its controller. Fly it through its own camera, send it to hover, follow you, circle a spot or watch from high above, and drop grenades, molotovs and time bombs on whatever is below. Fly it carefully: it hits trees, breaks in crashes and drowns in water, and the cannibals notice it.
 
 ![Flying through the drone's camera](screenshots/01-fpv.jpg)
 
@@ -19,7 +19,7 @@ The drone and the controller are built from the drone and controller props found
 
 ## The controller
 
-Equip the controller and you hold it in both hands, like the binoculars. Its screen shows what the drone sees, live. Under the picture, a small strip shows the mode, the battery and the height.
+Equip the controller and you hold it in both hands, like the binoculars. Its little LCD screen shows the drone's state live: the link strength, the mode, the height, a compass needle pointing at the drone, how far away it is, and the battery and speed as stepped bars.
 
 ![The controller in your hands](screenshots/02-controller.jpg)
 
@@ -40,7 +40,6 @@ Launching takes the drone from your backpack, sets it on the ground in front of 
 | Orbit | Circles the spot it was looking at, camera on the middle |
 | Bird's eye | Climbs high above you and looks straight down |
 | Return | Comes back and lands at your feet |
-| Patrol | Flies the route you recorded, over and over, camera included (only once a route is recorded) |
 
 ## Flying
 
@@ -54,12 +53,29 @@ Left click with the controller in hand to see through the drone. Your body stays
 | **Mouse** | Turn and tilt the camera |
 | **Left click** | Drop one payload |
 | **Hold left click** | Detonate everything on board, drone included |
-| **R** | Record a route, and press again to save it (the drone then patrols it) |
 | **E** | Back to your body |
 
 The camera view shows the mode, battery, signal, height, speed and distance, what the drone carries, and a marker where a drop would land. The link cuts out with a burst of static: when you leave, when the drone goes too far (signal fades past about 400 m, lost at 550 m) and when it is destroyed. If you take damage while flying, you snap back to your body.
 
 When the signal is lost, the drone flies back to you on its own.
+
+## Damage
+
+The drone is light and fragile, and the camera view shows a blinking **DAMAGED** warning once it is hurt.
+
+- **Trees** stop it: trunks and the solid part of the crowns, anywhere on the island and at any height.
+- **Scrapes and crashes** hurt it. Hit something hard at full boost and it blows up.
+- **Flying into a creature** hurts the creature and the drone.
+- **Water** (rivers, lakes, the sea) kills it at once.
+- **Shooting it** or hitting it with a weapon blows it up.
+
+A broken drone lies where it fell, smoking. Hold duct tape, look at it and press **E** to tape it back together; the same repairs a drone that is only damaged (once it has landed). One that sank, or that you would rather take apart, can be salvaged for a circuit board and some wire, plus whatever it still carried.
+
+![A broken drone, smoking where it fell](screenshots/06-wreck.jpg)
+
+## Cannibals
+
+A buzzing drone draws attention. Cannibals that hear it stop, wonder what that was, come to look and call the others over. Fly into one and it gets hurt, and so does the drone.
 
 ## Payloads
 
@@ -84,8 +100,28 @@ Look at a landed or hovering drone and press **E**: it stops its propellers, fol
 ## Notes
 
 - In multiplayer each player can have their own drone out. Everyone sees every drone fly and every payload fall. A drone left behind by a player who leaves lands and can be flown or picked up by anyone.
-- Drones, their payloads, battery and recorded routes are saved with your game. A drone still flying when you save is on the ground when you load.
-- Console commands: `drones_status` lists the drones, `drones_give` gives a drone, a controller and some payloads (for testing).
+- Drones, their payloads, battery and damage are saved with your game. A drone still flying when you save is on the ground when you load.
+
+## Console commands
+
+Open the console with **F1**. They act on your drone, else the nearest one.
+
+| Command | What it does |
+|---|---|
+| `drones_help` | Lists the commands |
+| `drones_give` | A drone, a controller, payloads and batteries |
+| `drones_status` | Lists every drone: mode, position, battery, damage |
+| `drones_recall` | The drone flies back and lands at your feet |
+| `drones_here` | The drone appears in front of you, hovering (stuck or lost) |
+| `drones_mode <hover\|follow\|orbit\|bird\|return\|land>` | Sets its mode |
+| `drones_land` | Lands where it is |
+| `drones_charge` | Full battery |
+| `drones_fix` | Repairs it completely |
+| `drones_hurt [amount\|boom]` | Damages it (0 to 1), or blows it up |
+| `drones_arm <grenade\|molotov\|bomb> [1-3]` | Loads payloads without spending items |
+| `drones_pickup` | Packs it into your backpack from wherever it is |
+| `drones_infinite` | Toggles an endless battery |
+| `drones_clear` | Removes every drone in the world (host only) |
 
 ## Install
 

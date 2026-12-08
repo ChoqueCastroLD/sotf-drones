@@ -18,8 +18,20 @@ public class DronesMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveReceiv
         Core.Boot();
     }
 
-    // drones_give: a drone and a controller. drones_status: every drone. drones_tune <name> <value>: a tunable.
-    [DebugCommand("drones_give")] static void Give(string _) => Items.Give();
-    [DebugCommand("drones_status")] static void Status(string _) => Core.Log(Fleet.Status());
-    [DebugCommand("drones_tune")] static void Tune(string args) => Tunables.Set(args);
+    // Console commands: see Commands.cs (drones_help lists them).
+    [DebugCommand("drones_help")] static void CHelp(string a) => Commands.Help(a);
+    [DebugCommand("drones_give")] static void CGive(string a) => Commands.Give(a);
+    [DebugCommand("drones_status")] static void CStatus(string a) => Commands.Status(a);
+    [DebugCommand("drones_recall")] static void CRecall(string a) => Commands.Recall(a);
+    [DebugCommand("drones_here")] static void CHere(string a) => Commands.Here(a);
+    [DebugCommand("drones_mode")] static void CSetMode(string a) => Commands.SetMode(a);
+    [DebugCommand("drones_land")] static void CLand(string a) => Commands.Land(a);
+    [DebugCommand("drones_charge")] static void CCharge(string a) => Commands.Charge(a);
+    [DebugCommand("drones_fix")] static void CFix(string a) => Commands.Fix(a);
+    [DebugCommand("drones_hurt")] static void CHurt(string a) => Commands.Hurt(a);
+    [DebugCommand("drones_arm")] static void CArm(string a) => Commands.Arm(a);
+    [DebugCommand("drones_pickup")] static void CPickup(string a) => Commands.Pickup(a);
+    [DebugCommand("drones_infinite")] static void CEndless(string a) => Commands.Endless(a);
+    [DebugCommand("drones_clear")] static void CClear(string a) => Commands.Clear(a);
+    [DebugCommand("drones_tune")] static void CTune(string a) => Commands.Tune(a);
 }

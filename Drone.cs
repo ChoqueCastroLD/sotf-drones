@@ -1,16 +1,12 @@
+using Sons.Ai.Vail;
+using Sons.Weapon;
 using TheForest.Utils;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace Drones;
 
-public enum Mode : byte { Landed, Hover, Follow, Orbit, Bird, Return, Patrol, Manual, Land }
-
-public struct Waypoint
-{
-    public Vector3 P;
-    public float Yaw, Cam;
-}
+public enum Mode : byte { Landed, Hover, Follow, Orbit, Bird, Return, Manual, Land, Broken }
 
 // One drone in the world. Whoever owns it flies it here and tells the others where it is; everyone else draws it
 // where they last heard it was, smoothed.
@@ -19,7 +15,9 @@ public sealed class Drone
     // Flight (metres, seconds). Tunable with drones_tune Drone.<name> <value>.
     public static float Speed = 11, BoostSpeed = 19, Climb = 5, Accel = 14, YawRate = 140, BatterySeconds = 600,
         FollowBack = 5, FollowUp = 4.5f, OrbitRadius = 12, OrbitSpeed = 5, BirdUp = 90, MaxUp = 140, Range = 550, Tilt = 2.2f,
-        FlightClear = 0.9f, AutoClear = 3f, Spin = 1700, Radius = 0.28f, Body = 0.07f, Lift = 0.07f;
+        FlightClear = 0.9f, AutoClear = 3f, Spin = 1700, Radius = 0.28f, Body = 0.07f, Lift = 0.07f,
+        // Damage: knocks harder than Scrape (m/s) hurt, harder than Crash blow it up; a weapon's damage per point of health.
+        Scrape = 5, Crash = 15.5f, Toughness = 30, CreatureHit = 2.6f;
 
     public int Id;
     public ulong Owner;
@@ -28,9 +26,12 @@ public sealed class Drone
     public int Load, Count;
     public Mode Mode = Mode.Landed;
     public Vector3 Hold, Center;
-    public List<Waypoint> Route = new();
-    public bool Recording;
     public bool Packing, Gone;
+    // 1 whole .. 0 broken; a drone that went under water is dead for good.
+    public float Hp = 1;
+    public bool Wet;
+    bool _touch;
+    float _smokeAmt = -1;
     public Action Packed;
 
     // Pilot input (manual): x strafe, y climb, z forward; yaw rate (deg/s); boost.
@@ -40,7 +41,7 @@ public sealed class Drone
 
     // 0 folded .. 1 open; 0 still .. 1 full speed.
     public float Open, Spinning;
-    public float Ground, Altitude, Signal = 1;
+    public float Ground, Floor, Altitude, Signal = 1, NoiseAt;
     public bool Local => Owner == Net.Me || Owner == 0 && Core.Host;
     public Transform Root, CamPoint;
 
@@ -49,8 +50,8 @@ public sealed class Drone
     readonly float[] _armOpen = new float[4], _propAngle = new float[4];
     Material _mat;
     Color _emission = Color.black;
-    float _tiltX, _tiltZ, _angle, _orbit, _routeAt, _recAt, _waterAt, _water = float.NegativeInfinity, _sentAt, _bumpAt, _lastSpeed;
-    int _routeI;
+    float _tiltX, _tiltZ, _angle, _orbit, _waterAt, _water = float.NegativeInfinity, _sentAt, _bumpAt, _lastSpeed, _brokeAt, _roll;
+    Transform _smoke, _sparks;
     Vector3 _netPos, _netVel;
     float _netYaw, _netAt;
     Transform _load;
@@ -66,7 +67,9 @@ public sealed class Drone
 
     public Vector3 Forward => Quaternion.Euler(0, Yaw, 0) * Vector3.forward;
     public Vector3 Center3 => Pos + Vector3.up * Body;
-    public bool Flying => Mode != Mode.Landed;
+    public bool UnderWater => Center3.y < _water;
+    public bool Flying => Mode != Mode.Landed && Mode != Mode.Broken;
+    public bool Broken => Mode == Mode.Broken;
     public bool Tossing => _tossT < 1 || _grabT >= 0;
 
     // Set down from the hands: a short arc to the ground, then it unfolds and lifts to eye height.
@@ -155,14 +158,118 @@ public sealed class Drone
         _belly.SetParent(_body, false);
         _belly.localPosition = new Vector3(0, 0.015f, 0.01f);
         for (var i = 0; i < 4; i++) _armOpen[i] = Open;
+        Hitbox();
         Pose();
         Root.position = Pos;
+    }
+
+    // The game's own kind of hit box: bullets, arrows, blades and blasts land on it like on anything else.
+    void Hitbox()
+    {
+        try
+        {
+            var go = new GameObject("DroneHitbox");
+            go.SetActive(false);
+            var l = LayerMask.NameToLayer("ImpactDetect");
+            if (l >= 0) go.layer = l;
+            go.transform.SetParent(Root, false);
+            go.transform.localPosition = new Vector3(0, Body, 0);
+            var col = go.AddComponent<SphereCollider>();
+            col.isTrigger = true;
+            col.radius = 0.3f;
+            var node = go.AddComponent<DamageNode>();
+            node._collider = col;
+            go.SetActive(true);
+            var self = this;
+            node.RegisterImpactCallback((Action<IImpactSender, IImpactData>)((_, data) => self.Shot(data)));
+        }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    void Shot(IImpactData data)
+    {
+        try
+        {
+            if (Gone || data == null) return;
+            var dmg = Mathf.Max(data.OriginalRawDamage, data.RemainingRawDamage);
+            if (dmg <= 0) return;
+            if (Root) Fx.Bump(Center3, 0.6f);
+            // A real hit (a shot, an arrow, a blade, a blast) is the end of it; only a graze or an ember just hurts.
+            Net.Hurt(this, dmg >= 5 ? 1 : dmg / Toughness, true);
+        }
+        catch (Exception e) { Core.Err(e); }
+    }
+
+    // ---------------------------------------------------------------- damage (owner)
+
+    // Hurt: it smokes, flies slower and less steady; at nothing left it drops dead, or blows up if it was a blast.
+    public void Hurt(float amount, bool blast)
+    {
+        if (Gone || amount <= 0) return;
+        if (Broken)
+        {
+            if (blast && amount >= 0.5f) Explode();
+            return;
+        }
+        Hp = Mathf.Max(0, Hp - amount);
+        if (Hp > 0) return;
+        if (blast) Explode();
+        else Break(false);
+    }
+
+    public void Break(bool wet)
+    {
+        if (Gone) return;
+        Hp = 0;
+        Wet |= wet;
+        Mode = Mode.Broken;
+        _brokeAt = Time.time;
+        // (Whatever it brushed while flying is not what it lies on: it falls first.)
+        _touch = false;
+        Boost = false;
+        Pilot.Lost(this);
+        Fx.Bump(Center3, 0.8f);
+    }
+
+    // Whole again (duct tape): sits where it is, ready to fly.
+    public void Repaired()
+    {
+        if (Gone) return;
+        Hp = 1;
+        Wet = false;
+        if (Broken)
+        {
+            Mode = Mode.Landed;
+            Spinning = 0;
+            Vel = Vector3.zero;
+            _roll = 0;
+        }
+    }
+
+    // A small blast of its own; with explosives aboard, those all go off too.
+    public void Explode()
+    {
+        if (Gone) return;
+        Pilot.Lost(this);
+        var at = Center3;
+        if (Payload.Explosive(this)) Payload.Kamikaze(this);
+        else Net.Remove(this);
+        Net.Boom(at);
+    }
+
+    void Knock(float speed)
+    {
+        if (Broken || speed < Scrape) return;
+        if (speed >= Crash) Explode();
+        else Hurt((speed - Scrape) / 12, false);
     }
 
     public void Destroy()
     {
         Fx.Stop(ref _sound);
         Fx.Stop(ref _fan);
+        if (_smoke) Object.Destroy(_smoke.gameObject);
+        if (_sparks) Object.Destroy(_sparks.gameObject);
         if (Root) Object.Destroy(Root.gameObject);
         if (_mat) Object.Destroy(_mat);
         Root = null;
@@ -176,6 +283,7 @@ public sealed class Drone
         var player = Core.PlayerById(Owner) ?? me;
         if (Gone || Carried(dt)) return;
         Sense(player);
+        if (Broken) { Wreck(dt); return; }
         // Unfold before the propellers turn; fold once they have stopped.
         var wantOpen = Packing ? 0 : 1;
         var wantSpin = Mode != Mode.Landed && Open > 0.98f && Battery > 0 ? 1 : 0;
@@ -183,8 +291,9 @@ public sealed class Drone
         Spinning = Mathf.MoveTowards(Spinning, wantSpin, dt / (wantSpin > Spinning ? 0.9f : 1.4f));
         if (Spinning < 0.05f || !Packing) Open = Mathf.MoveTowards(Open, wantOpen, dt / 0.9f);
         if (Packing && Open <= 0 && Spinning <= 0) { Packed?.Invoke(); Packed = null; }
+        if (Gone) return;
 
-        if (Spinning > 0.05f) Battery = Mathf.Max(0, Battery - dt / BatterySeconds * (Boost && Mode == Mode.Manual ? 1.5f : 1) * Spinning);
+        if (Spinning > 0.05f && !Commands.Infinite) Battery = Mathf.Max(0, Battery - dt / BatterySeconds * (Boost && Mode == Mode.Manual ? 1.5f : 1) * Spinning);
         if (Battery <= 0 && Mode != Mode.Landed) Mode = Mode.Land;
         if (Signal <= 0 && Mode == Mode.Manual) { Mode = Mode.Return; Pilot.Lost(this); }
 
@@ -199,7 +308,7 @@ public sealed class Drone
         {
             case Mode.Manual:
             {
-                var s = Boost ? BoostSpeed : Speed;
+                var s = (Boost ? BoostSpeed : Speed) * (0.55f + 0.45f * Hp);
                 want = Quaternion.Euler(0, Yaw, 0) * new Vector3(Stick.x, 0, Stick.z) * s + Vector3.up * Stick.y * Climb * (Boost ? 1.6f : 1);
                 Yaw += Turn * dt;
                 wantYaw = Yaw;
@@ -240,40 +349,18 @@ public sealed class Drone
             {
                 var spot = player.position + flat * 2.2f;
                 var d = Core.Flat(spot - Pos).magnitude;
-                var target = spot + Vector3.up * (d > 6 ? Mathf.Max(AutoClear + 1, Pos.y - Ground) : 1.2f);
-                if (d > 6) target.y = Mathf.Max(target.y, Ground + AutoClear);
+                var target = spot + Vector3.up * (d > 6 ? Mathf.Max(AutoClear + 1, Pos.y - Floor) : 1.2f);
+                if (d > 6) target.y = Mathf.Max(target.y, Floor + AutoClear);
                 want = Seek(target, 16);
                 wantYaw = d > 3 ? Look(spot) : Look(player.position);
                 wantCam = Pitch(player.position + Vector3.up);
-                if (d < 0.8f && Pos.y - Ground < 1.6f) Mode = Mode.Land;
-                break;
-            }
-            case Mode.Patrol when Route.Count > 1:
-            {
-                _routeAt += dt * 4;
-                var k = (int)_routeAt % Route.Count;
-                var next = (k + 1) % Route.Count;
-                var f = _routeAt - (int)_routeAt;
-                if (_routeI < 0)
-                {
-                    // Getting to the start first.
-                    want = Seek(Route[0].P, 14);
-                    wantYaw = Look(Route[0].P);
-                    if ((Route[0].P - Pos).sqrMagnitude < 4) { _routeI = 0; _routeAt = 0; }
-                    break;
-                }
-                var p = Vector3.Lerp(Route[k].P, Route[next].P, f);
-                want = Seek(p, 22);
-                wantYaw = Mathf.LerpAngle(Route[k].Yaw, Route[next].Yaw, f);
-                wantCam = Mathf.Lerp(Route[k].Cam, Route[next].Cam, f);
-                clear = 0;
+                if (d < 0.8f && Pos.y - Floor < 1.6f) Mode = Mode.Land;
                 break;
             }
             case Mode.Land:
                 want = Seek(new Vector3(Pos.x, Pos.y, Pos.z), 0) + Vector3.down * (Pos.y - Ground > 4 ? 4 : 1.4f);
                 clear = 0;
                 break;
-            case Mode.Patrol:
             case Mode.Follow:
             case Mode.Bird:
             case Mode.Return:
@@ -281,19 +368,57 @@ public sealed class Drone
                 Hold = Pos;
                 break;
         }
+        // Hurt, it can't hold still: it lurches about.
+        if (airborne && Hp < 0.6f)
+        {
+            var k = (0.6f - Hp) * 7;
+            want += new Vector3(Mathf.PerlinNoise(Time.time * 1.3f, Id * 0.1f) - 0.5f, (Mathf.PerlinNoise(Id * 0.1f, Time.time * 1.1f) - 0.5f) * 0.6f, Mathf.PerlinNoise(Time.time * 1.2f, 7 + Id * 0.1f) - 0.5f) * k;
+        }
         if (!airborne) want = Vector3.zero;
         Yaw = Mathf.MoveTowardsAngle(Yaw, wantYaw, YawRate * dt);
         Cam = Mathf.MoveTowards(Cam, Mathf.Clamp(wantCam, -30, 90), (Mode == Mode.Manual ? 240 : 70) * dt);
         // Never above the ceiling, gently pushed up when too low for the mode.
-        var up = Pos.y - Ground;
+        // On its own it keeps off the water; flown or landed into it, it goes under.
+        var self = Mode != Mode.Manual && Mode != Mode.Land;
+        var up = Pos.y - (self ? Floor : Ground);
         if (airborne && up < clear) want.y = Mathf.Max(want.y, (clear - up) * 3);
-        if (up > MaxUp) want.y = Mathf.Min(want.y, -(up - MaxUp));
-        if (Pos.y < _water + 0.35f && airborne) want.y = Mathf.Max(want.y, 2);
+        if (Pos.y - Floor > MaxUp) want.y = Mathf.Min(want.y, -(Pos.y - Floor - MaxUp));
+        if (self && Pos.y < _water + 0.35f && airborne) want.y = Mathf.Max(want.y, 2);
         var accel = Mode == Mode.Manual ? Accel : Accel * 0.6f;
         Vel = Vector3.MoveTowards(Vel, want, accel * dt);
         Move(dt);
+        if (Gone || Broken) return;
         if ((Mode == Mode.Land || Mode == Mode.Manual && Stick.y < -0.1f) && Pos.y - Ground < 0.06f && Vel.y <= 0.01f) Touchdown();
-        if (Recording) Record();
+        Tilted(dt);
+    }
+
+    // Dead: the rotors run down and it falls, rolls to a stop, or sinks.
+    void Wreck(float dt)
+    {
+        Spinning = Mathf.MoveTowards(Spinning, 0, dt / 0.5f);
+        var under = Pos.y < _water;
+        if (under) Vel = Vector3.MoveTowards(Vel, Vector3.down * 0.7f, 8 * dt);
+        else Vel += Vector3.down * 9.81f * dt;
+        // On the ground it scrapes to a stop and stays put, slope or not (a wreck does not creep downhill).
+        // (Resting on its own frame on a slope or a rock, it can sit a little above the ray's ground: touching counts too.)
+        var low = Pos.y - Ground < 0.08f;
+        if ((low || _touch) && !under)
+        {
+            var k = Mathf.Exp(-9 * dt);
+            Vel.x *= k;
+            Vel.z *= k;
+            // (Lying on something and no longer sliding, it has come to rest: a little bounce off it does not count.)
+            if ((_touch || Vel.y <= 0.5f) && new Vector2(Vel.x, Vel.z).sqrMagnitude < 2.25f)
+            {
+                Vel = Vector3.zero;
+                if (low) Pos.y = Ground;
+                Tilted(dt);
+                return;
+            }
+        }
+        _touch = false;
+        Move(dt);
+        if (!Wet && Pos.y < _water - 0.05f) Wet = true;
         Tilted(dt);
     }
 
@@ -322,14 +447,16 @@ public sealed class Drone
     {
         // (With something hanging underneath it sits on that, a little higher.)
         Ground = (Physics.Raycast(Center3, Vector3.down, out var hit, 300, Core.Solid, QueryTriggerInteraction.Ignore) ? hit.point.y : Core.TerrainY(Pos)) + (Count > 0 ? Lift : 0);
-        if (Time.time > _waterAt)
+        // (Looked up now and then, every frame once it is close to the surface.)
+        if (Time.time > _waterAt || Pos.y - _water < 2)
         {
             _waterAt = Time.time + 0.4f;
             _water = Core.WaterTop(Pos);
-            if (_water > Ground) Ground = Mathf.Max(Ground, _water);
         }
-        else if (_water > Ground) Ground = _water;
-        Altitude = Pos.y - Ground;
+        Floor = Mathf.Max(Ground, _water);
+        Altitude = Pos.y - Floor;
+        // Under the surface it shorts out, for good.
+        if (!Broken && !Gone && Center3.y < _water) Break(true);
         var d = player ? Vector3.Distance(player.position, Pos) : 0;
         Signal = Mathf.Clamp01(1 - (d - Range * 0.7f) / (Range * 0.3f));
     }
@@ -341,16 +468,32 @@ public sealed class Drone
         var len = step.magnitude;
         if (len < 1e-5f) return;
         var dir = step / len;
+        // A creature in the way takes the blow, and so does the drone.
+        if (!Broken && Physics.SphereCast(Center3, Radius, dir, out var who, len + 0.02f, Core.Creatures, QueryTriggerInteraction.Ignore)
+            && who.collider.GetComponentInParent<VailActor>() is { } actor && actor)
+        {
+            var speed = Vel.magnitude;
+            Pos += dir * Mathf.Max(0, who.distance - 0.02f);
+            if (speed > 2 && Time.time > _bumpAt)
+            {
+                _bumpAt = Time.time + 0.4f;
+                Fx.Bump(Center3, Mathf.Clamp01(speed / 14));
+                Pilot.Bumped(this, Mathf.Clamp01(speed / 14));
+                Net.Strike(actor, speed * CreatureHit);
+                // A body is soft but the propellers are not: the drone always comes off worse for it.
+                if (speed >= Crash) Explode();
+                else Hurt(Mathf.Clamp(speed / 25, 0.08f, 0.9f), false);
+            }
+            var n = (Center3 - who.point).normalized;
+            Vel = Vector3.Reflect(Vel, n) * 0.35f + n * 1.5f;
+            return;
+        }
         if (Physics.SphereCast(Center3, Radius, dir, out var hit, len + 0.02f, Core.Solid, QueryTriggerInteraction.Ignore))
         {
             Pos += dir * Mathf.Max(0, hit.distance - 0.02f);
+            if (hit.normal.y > 0.25f) _touch = true;
             var into = Vector3.Dot(Vel, hit.normal);
-            if (into < -4 && Time.time > _bumpAt)
-            {
-                _bumpAt = Time.time + 0.4f;
-                Fx.Bump(Center3, Mathf.Clamp01(-into / 14));
-                Pilot.Bumped(this, Mathf.Clamp01(-into / 14));
-            }
+            Bang(into);
             Vel -= hit.normal * Mathf.Min(0, into) * 1.25f;
             // In an automatic flight a tree in the way is climbed over.
             if (Mode != Mode.Manual && Mode != Mode.Land) Vel.y = Mathf.Max(Vel.y, 3);
@@ -358,7 +501,31 @@ public sealed class Drone
             if (!Physics.SphereCast(Center3, Radius * 0.9f, rest.normalized, out _, rest.magnitude + 0.02f, Core.Solid, QueryTriggerInteraction.Ignore)) Pos += rest;
         }
         else Pos += step;
-        if (Pos.y < Ground) { Pos.y = Ground; Vel.y = Mathf.Max(0, Vel.y); }
+        // The trees the game left without colliders (all of them, past a few metres up or away from the players).
+        if (Trees.Hit(Center3, Radius * 0.85f, out var push, out var depth))
+        {
+            Pos += push * depth;
+            var into = Vector3.Dot(Vel, push);
+            Bang(into);
+            Vel -= push * Mathf.Min(0, into) * 1.25f;
+            if (!Broken && Mode != Mode.Manual && Mode != Mode.Land) Vel.y = Mathf.Max(Vel.y, 3);
+        }
+        if (Pos.y < Ground)
+        {
+            if (Vel.y < -4) Bang(Vel.y);
+            Pos.y = Ground;
+            Vel.y = Mathf.Max(0, Vel.y);
+        }
+    }
+
+    // A knock against the world: heard, felt in the pilot's view, and taken out of the drone if it was hard.
+    void Bang(float into)
+    {
+        if (into >= -4 || Time.time < _bumpAt) return;
+        _bumpAt = Time.time + 0.4f;
+        Fx.Bump(Center3, Mathf.Clamp01(-into / 14));
+        Pilot.Bumped(this, Mathf.Clamp01(-into / 14));
+        Knock(-into);
     }
 
     void Touchdown()
@@ -369,38 +536,24 @@ public sealed class Drone
         Fx.Bump(Center3, 0.15f);
     }
 
-    void Record()
-    {
-        if (Time.time < _recAt) return;
-        _recAt = Time.time + 0.25f;
-        Route.Add(new Waypoint { P = Pos, Yaw = Yaw, Cam = Cam });
-        if (Route.Count >= 720) Recording = false;
-    }
-
-    public void StartRoute()
-    {
-        Route.Clear();
-        Recording = true;
-        _recAt = 0;
-    }
-
     public void SetMode(Mode m)
     {
-        if (m == Mode.Patrol && Route.Count < 2) return;
+        if (Broken) return;
         Mode = m;
         Hold = Pos;
-        if (Hold.y - Ground < AutoClear && m == Mode.Hover) Hold.y = Ground + AutoClear;
+        if (Hold.y - Floor < AutoClear && m == Mode.Hover) Hold.y = Floor + AutoClear;
         Center = Pos + Forward * OrbitRadius;
         Center.y = Core.TerrainY(Center);
         _orbit = Mathf.Atan2(Pos.z - Center.z, Pos.x - Center.x);
-        _routeI = -1;
-        _routeAt = 0;
     }
 
     // ---------------------------------------------------------------- the others' copy
 
-    public void Heard(Vector3 pos, Vector3 vel, float yaw, float cam, Mode mode, float spin, float open, float battery)
+    public void Heard(Vector3 pos, Vector3 vel, float yaw, float cam, Mode mode, float spin, float open, float battery, float hp = 1, bool wet = false)
     {
+        Hp = hp;
+        Wet = wet;
+        if (mode == Mode.Broken && Mode != Mode.Broken) _brokeAt = Time.time;
         _netPos = pos;
         _netVel = vel;
         _netYaw = yaw;
@@ -448,7 +601,9 @@ public sealed class Drone
         var dt = Time.deltaTime;
         // A hovering drone is never quite still.
         var bob = Spinning > 0.9f ? new Vector3(Mathf.PerlinNoise(Time.time * 0.7f, Id) - 0.5f, Mathf.PerlinNoise(Id, Time.time * 0.9f) - 0.5f, 0) * 0.05f : Vector3.zero;
-        Root.SetPositionAndRotation(Pos + bob, Quaternion.Euler(_tiltX + bob.y * 40, Yaw, _tiltZ + bob.x * 40));
+        // A wreck lies on its side.
+        _roll = Mathf.MoveTowards(_roll, Broken ? 24 + Id % 3 * 7 : 0, dt * 90);
+        Root.SetPositionAndRotation(Pos + bob, Quaternion.Euler(_tiltX + bob.y * 40, Yaw, _tiltZ + bob.x * 40 + _roll));
         for (var i = 0; i < 4; i++)
         {
             var arm = _arms[i];
@@ -465,6 +620,12 @@ public sealed class Drone
             prop.localEulerAngles = new Vector3(0, _propAngle[i] + jitter, 0);
         }
         Lights();
+        // Smoke while hurt, or burnt out; a drowned one spits sparks for a moment.
+        // (A hurt one trails a thin smoke; a wreck puts up a plume, thinning out as it burns out.)
+        var smoke = Broken ? Mathf.Clamp01(1.2f - (Time.time - _brokeAt) / 40) : 0.35f;
+        Fx.Attach(ref _smoke, Fx.Smoke, Root, !Gone && !Wet && (Hp < 0.5f || Broken && Time.time - _brokeAt < 40) && Pos.y > _water, smoke);
+        if (_smoke && Mathf.Abs(smoke - _smokeAmt) > 0.1f) { _smokeAmt = smoke; Fx.Amount(_smoke, smoke); }
+        Fx.Attach(ref _sparks, Fx.Sparks, Root, !Gone && Broken && Time.time - _brokeAt < 2.5f);
         Payload.Show(this, ref _load, ref _loadShown, ref _countShown, _belly);
         Sound();
     }
@@ -481,9 +642,9 @@ public sealed class Drone
     {
         if (!_mat) return;
         Color c;
-        if (Spinning < 0.05f && Mode == Mode.Landed) c = Battery < 0.2f && Mathf.Repeat(Time.time, 1.4f) < 0.2f ? new Color(1, 0.05f, 0.02f) : Color.black;
+        if (Broken) c = Color.black;
+        else if (Spinning < 0.05f && Mode == Mode.Landed) c = Battery < 0.2f && Mathf.Repeat(Time.time, 1.4f) < 0.2f ? new Color(1, 0.05f, 0.02f) : Color.black;
         else if (Battery < 0.2f) c = Mathf.Repeat(Time.time, 0.8f) < 0.4f ? new Color(1, 0.05f, 0.02f) : Color.black;
-        else if (Recording) c = Mathf.Repeat(Time.time, 1) < 0.5f ? new Color(1, 0.1f, 0.05f) : new Color(0.1f, 1, 0.3f);
         else c = Mathf.Repeat(Time.time + Id * 0.37f, 1.6f) < 0.12f ? new Color(0.6f, 1, 0.7f) : new Color(0.1f, 0.9f, 0.3f) * 0.6f;
         if (c == _emission) return;
         _emission = c;

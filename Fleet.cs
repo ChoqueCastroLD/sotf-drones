@@ -16,7 +16,8 @@ public class Saved
 {
     public float X, Y, Z, Yaw, Battery = 1;
     public int Load, Count;
-    public List<float> Route;
+    public float Hp = 1;
+    public bool Wet, Broken;
 }
 
 // Every drone in the world: launched, flown, picked up, saved.
@@ -28,14 +29,16 @@ public static class Fleet
     static Transform _prompt;
     static Drone _focus;
     static int _act;
-    const int ActPick = 1, ActAttach = 2, ActBattery = 3;
+    const int ActPick = 1, ActAttach = 2, ActBattery = 3, ActRepair = 4, ActSalvage = 5;
+    public const int Tape = 419, Board = 416, Wire = 418;
     public static float Reach = 3.2f;
 
     public static Drone Mine
     {
         get
         {
-            foreach (var d in All) if (d.Owner == Net.Me && d.Owner != 0 && !d.Gone) return d;
+            // (A wreck is no one's to fly: the controller looks for another drone.)
+            foreach (var d in All) if (d.Owner == Net.Me && d.Owner != 0 && !d.Gone && !d.Broken) return d;
             return null;
         }
     }
@@ -58,10 +61,9 @@ public static class Fleet
         if (Net.Client) { Saved = null; return; }
         foreach (var s in Saved.Drones)
         {
-            var d = new Drone { Id = NewId(), Owner = 0, Pos = new Vector3(s.X, s.Y, s.Z), Yaw = s.Yaw, Battery = s.Battery, Load = s.Load, Count = s.Count, Open = 0 };
-            if (s.Route != null)
-                for (var i = 0; i + 4 < s.Route.Count; i += 5)
-                    d.Route.Add(new Waypoint { P = new Vector3(s.Route[i], s.Route[i + 1], s.Route[i + 2]), Yaw = s.Route[i + 3], Cam = s.Route[i + 4] });
+            var d = new Drone { Id = NewId(), Owner = 0, Pos = new Vector3(s.X, s.Y, s.Z), Yaw = s.Yaw, Battery = s.Battery, Load = s.Load, Count = s.Count, Open = 0,
+                Hp = s.Hp <= 0 && !s.Broken ? 1 : s.Hp, Wet = s.Wet };
+            if (s.Broken) { d.Mode = Mode.Broken; d.Hp = 0; d.Open = 1; }
             Add(d);
         }
         Saved = null;
@@ -75,6 +77,7 @@ public static class Fleet
         if (_prompt) UnityEngine.Object.Destroy(_prompt.gameObject);
         _prompt = null;
         _focus = null;
+        Ai.Close();
     }
 
     public static void Add(Drone d)
@@ -100,13 +103,8 @@ public static class Fleet
         foreach (var d in All)
         {
             if (d.Gone || Net.Client) continue;
-            var s = new Saved { X = d.Pos.x, Y = d.Flying ? d.Ground : d.Pos.y, Z = d.Pos.z, Yaw = d.Yaw, Battery = d.Battery, Load = d.Load, Count = d.Count };
-            if (d.Route.Count > 1)
-            {
-                s.Route = new List<float>();
-                foreach (var k in d.Route) s.Route.AddRange(new[] { k.P.x, k.P.y, k.P.z, k.Yaw, k.Cam });
-            }
-            data.Drones.Add(s);
+            data.Drones.Add(new Saved { X = d.Pos.x, Y = d.Flying ? d.Floor : d.Pos.y, Z = d.Pos.z, Yaw = d.Yaw, Battery = d.Battery, Load = d.Load, Count = d.Count,
+                Hp = d.Hp, Wet = d.Wet, Broken = d.Broken });
         }
         // Drones still in the air, or in someone's hands, land where they are.
         return data;
@@ -130,6 +128,7 @@ public static class Fleet
             else d.Follow(dt);
             if (Core.Host && d.Owner != 0 && d.Owner != Net.Me) Orphan(d);
         }
+        Ai.Tick();
     }
 
     // Its pilot left the game: the drone lands on its own and waits.
@@ -208,7 +207,22 @@ public static class Fleet
             var held = LocalPlayer.Inventory.RightHandItem?._itemID ?? 0;
             var inv = LocalPlayer.Inventory;
             var mineOrFree = f.Owner == Net.Me || f.Owner == 0 || !f.Flying;
-            if (Payload.Kinds.ContainsKey(held) && (f.Load == 0 || f.Load == held) && f.Count < Payload.Max)
+            // A wreck that has dried out can be taped back together; one drowned or past saving only gives its parts.
+            var hurt = f.Broken || (!f.Flying && f.Hp < 0.99f);
+            if (hurt && mineOrFree && inv.AmountOf(Tape) > 0 && !(f.Broken && f.UnderWater))
+            {
+                _act = ActRepair;
+                icon = Tape;
+                text = $"{Lang.T(Lang.Repair)} ({Mathf.RoundToInt(f.Hp * 100)}%)";
+            }
+            else if (f.Broken && mineOrFree)
+            {
+                _act = ActSalvage;
+                icon = Board;
+                text = Lang.T(Lang.Salvage);
+            }
+            else if (f.Broken) { }
+            else if (Payload.Kinds.ContainsKey(held) && (f.Load == 0 || f.Load == held) && f.Count < Payload.Max)
             {
                 _act = ActAttach;
                 icon = held;
@@ -238,6 +252,19 @@ public static class Fleet
                 Fx.Click(f.Center3, 1.3f);
                 break;
             case ActPick: Net.PickAsk(f); break;
+            case ActRepair:
+                LocalPlayer.Inventory.RemoveItem(Tape, 1, false, false, false, null, false);
+                Net.Fix(f);
+                Fx.Click(f.Center3, 1.1f);
+                break;
+            case ActSalvage:
+                var inv2 = LocalPlayer.Inventory;
+                inv2.AddItem(Board, 1, true, false, null);
+                inv2.AddItem(Wire, 1, true, false, null);
+                if (f.Load != 0 && f.Count > 0) inv2.AddItem(f.Load, f.Count, true, false, null);
+                Fx.Click(f.Center3, 0.7f);
+                Net.Remove(f);
+                break;
         }
     }
 
@@ -254,7 +281,6 @@ public static class Fleet
     {
         d.Owner = who;
         d.Packing = true;
-        d.Recording = false;
         if (d.Flying) d.Mode = Mode.Landed;
         if (Pilot.Fpv == d && who != Net.Me) Pilot.Exit(false);
         if (who != Net.Me) return;
@@ -273,6 +299,6 @@ public static class Fleet
     public static string Status()
     {
         if (All.Count == 0) return "no drones";
-        return string.Join("; ", All.Select(d => $"#{d.Id} owner={d.Owner} {d.Mode} pos={d.Pos:F1} alt={d.Altitude:F1} bat={d.Battery:P0} load={d.Load}x{d.Count} open={d.Open:F2} spin={d.Spinning:F2} route={d.Route.Count} local={d.Local}"));
+        return string.Join("; ", All.Select(d => $"#{d.Id} owner={d.Owner} {d.Mode} pos={d.Pos:F1} alt={d.Altitude:F1} bat={d.Battery:P0} load={d.Load}x{d.Count} open={d.Open:F2} spin={d.Spinning:F2} hp={d.Hp:P0} wet={d.Wet} local={d.Local}"));
     }
 }
