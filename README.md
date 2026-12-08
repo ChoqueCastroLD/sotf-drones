@@ -41,6 +41,8 @@ Launching takes the drone from your backpack, sets it on the ground in front of 
 | Bird's eye | Climbs high above you and looks straight down |
 | Return | Comes back and lands at your feet |
 
+![Looking straight down from high above, with the drop marker](screenshots/04-birds-eye.jpg)
+
 ## Flying
 
 Left click with the controller in hand to see through the drone. Your body stays where it stands, holding the controller.
@@ -94,8 +96,6 @@ A full battery lasts about 10 minutes of flight, and boosting drains it faster. 
 ## Picking it up
 
 Look at a landed or hovering drone and press **E**: it stops its propellers, folds its arms and comes back into your backpack, along with anything it still carries.
-
-![Bird's eye view on the controller](screenshots/04-birds-eye.jpg)
 
 ## Notes
 
