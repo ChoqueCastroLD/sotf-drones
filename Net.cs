@@ -11,14 +11,25 @@ namespace Drones;
 public class Net : Packets.NetEvent
 {
     const byte HelloMsg = 1, SpawnMsg = 2, PoseMsg = 3, StateMsg = 4, PickAskMsg = 5, PickedMsg = 6, RemoveMsg = 7, DropMsg = 8, ClaimAskMsg = 9,
-        HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13;
+        HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13, UseAskMsg = 14, UsedMsg = 15;
 
     public static readonly Net Event = new();
     public override string Id => "Drones_Net";
 
     public static bool Online => BoltNetwork.isRunning;
     public static bool Client => BoltNetwork.isClient;
-    public static ulong Me => Online && LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 1;
+    // Looked up once a frame: it is read many times each frame.
+    static int _meAt = -1;
+    static ulong _me;
+    public static ulong Me
+    {
+        get
+        {
+            if (_meAt == Time.frameCount) return _me;
+            _meAt = Time.frameCount;
+            return _me = Online && LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 1;
+        }
+    }
 
     public static ulong IdOf(Component c) => c && c.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 0;
 
@@ -124,6 +135,38 @@ public class Net : Packets.NetEvent
         if (d == null || d.Packing || d.Gone) return;
         if (d.Owner != 0 && d.Owner != who && Core.PlayerById(d.Owner) && d.Flying) return;
         Own(d, who, true);
+    }
+
+    // Stripping a wreck, taping it or a fresh battery: the host lets only the first to ask do it.
+    public static void UseAsk(Drone d, int act)
+    {
+        if (!Client) { Use(d, act, Me); return; }
+        var p = Event.NewPacket(12, GlobalTargets.OnlyServer);
+        p.Packet.WriteByte(UseAskMsg);
+        p.Packet.WriteInt(d.Id);
+        p.Packet.WriteInt(act);
+        Event.Send(p);
+    }
+
+    // Host: still needed, so it is theirs. Only they pay or get the parts; everyone sees the drone change.
+    static void Use(Drone d, int act, ulong who)
+    {
+        if (d == null || d.Gone || d.Packing || who == 0 || !Fleet.Needs(d, act)) return;
+        int load = d.Load, count = d.Count;
+        var at = d.Center3;
+        if (who == Me) Fleet.Used(act, load, count, at);
+        else if (Online)
+        {
+            var p = Event.NewPacket(40, GlobalTargets.Others);
+            p.Packet.WriteByte(UsedMsg);
+            p.Packet.WriteULong(who);
+            p.Packet.WriteInt(act);
+            p.Packet.WriteInt(load);
+            p.Packet.WriteInt(count);
+            V3(p.Packet, at);
+            Event.Send(p);
+        }
+        Fleet.Apply(d, act);
     }
 
     static void Own(Drone d, ulong who, bool pack)
@@ -315,6 +358,20 @@ public class Net : Packets.NetEvent
             case PickAskMsg when !Client:
                 Picked(Fleet.Find(packet.ReadInt()), PlayerOf(from));
                 break;
+            case UseAskMsg when !Client:
+            {
+                var d = Fleet.Find(packet.ReadInt());
+                Use(d, packet.ReadInt(), PlayerOf(from));
+                break;
+            }
+            case UsedMsg when Client:
+            {
+                var who = packet.ReadULong();
+                int act = packet.ReadInt(), load = packet.ReadInt(), count = packet.ReadInt();
+                var at = V3(packet);
+                if (who == Me) Fleet.Used(act, load, count, at);
+                break;
+            }
             case ClaimAskMsg when !Client:
                 Own(Fleet.Find(packet.ReadInt()), PlayerOf(from), false);
                 break;

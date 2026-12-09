@@ -16,12 +16,15 @@ public static class Osd
     static RawImage _noise, _payloadIcon;
     static Texture2D _noiseTex;
     static TextMeshProUGUI _mode, _warn, _battery, _signal, _stats, _center, _payload;
-    static Image _batteryFill, _armFill;
+    static Image _batteryFill, _armFill, _markerImg;
     static RectTransform _marker, _arm;
     static readonly Image[] _bars = new Image[4];
     static float _cut, _cutLen, _shake, _alpha;
     static bool _lost, _hud = true;
     static string _sig;
+    // The numbers last written: the words are only rewritten when what they say changes.
+    static int _warnAt, _pctAt, _countAt;
+    static (int, int, int) _statsAt;
     public static Vector3 ShakeOffset;
 
     public static void Clear()
@@ -119,6 +122,7 @@ public static class Osd
         Box("BatteryTip", t, new Vector2(1, 1), new Vector2(-144, -164), new Vector2(6, 10), new Color(1, 1, 1, 0.6f));
         _batteryFill = Box("BatteryFill", bat, new Vector2(0, 0.5f), new Vector2(3, 0), new Vector2(114, 16), Color.white);
         _signal = Text("Signal", t, new Vector2(1, 1), new Vector2(-300, -120), 26, TextAlignmentOptions.TopRight);
+        _signal.text = "";
         for (var i = 0; i < 4; i++) _bars[i] = Box("Bar" + i, t, new Vector2(1, 1), new Vector2(-300 - (3 - i) * 12, -184), new Vector2(8, 8 + i * 7), Color.white);
         foreach (var b in _bars) b.rectTransform.pivot = new Vector2(1, 0);
         _stats = Text("Stats", t, new Vector2(0, 1), new Vector2(150, -205), 24, TextAlignmentOptions.TopLeft);
@@ -134,6 +138,9 @@ public static class Osd
         _marker = Box("Marker", t, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(18, 18), new Color(1, 0.75f, 0.2f, 0)).rectTransform;
         _marker.anchorMin = _marker.anchorMax = Vector2.zero;
         _marker.localRotation = Quaternion.Euler(0, 0, 45);
+        _markerImg = _marker.GetComponent<Image>();
+        _warnAt = _pctAt = _countAt = int.MinValue;
+        _statsAt = (int.MinValue, 0, 0);
         Box("MarkerIn", _marker, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12, 12), new Color(0, 0, 0, 0.6f));
 
         _noiseTex = new Texture2D(192, 108, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat, name = "DronesNoise" };
@@ -205,19 +212,23 @@ public static class Osd
         var mode = ModeName(d.Mode);
         if (mode != _sig) { _sig = mode; _mode.text = mode; }
         // Hurt: a red warning that blinks faster the closer it is to falling out of the sky.
-        _warn.text = d.Hp < 0.75f && Mathf.Repeat(Time.time * (d.Hp < 0.35f ? 2.5f : 1), 1) < 0.6f ? "▲ " + Lang.T(Lang.Damaged) + $"  {Mathf.RoundToInt(d.Hp * 100)}%" : "";
+        var warn = d.Hp < 0.75f && Mathf.Repeat(Time.time * (d.Hp < 0.35f ? 2.5f : 1), 1) < 0.6f ? Mathf.RoundToInt(d.Hp * 100) : -1;
+        if (warn != _warnAt) { _warnAt = warn; _warn.text = warn >= 0 ? "▲ " + Lang.T(Lang.Damaged) + $"  {warn}%" : ""; }
         var pct = Mathf.RoundToInt(d.Battery * 100);
-        _battery.text = pct + "%";
+        if (pct != _pctAt) { _pctAt = pct; _battery.text = pct + "%"; }
         var low = d.Battery < 0.15f;
         _batteryFill.rectTransform.sizeDelta = new Vector2(114 * d.Battery, 16);
         _batteryFill.color = low ? new Color(1, 0.2f, 0.15f) : d.Battery < 0.35f ? new Color(1, 0.75f, 0.2f) : new Color(0.85f, 1, 0.85f);
         var bars = Mathf.CeilToInt(d.Signal * 4);
         for (var i = 0; i < 4; i++) _bars[i].color = i < bars ? new Color(1, 1, 1, 0.9f) : new Color(1, 1, 1, 0.2f);
-        _signal.text = "";
         var me = TheForest.Utils.LocalPlayer.Transform;
         var dist = me ? Vector3.Distance(me.position, d.Pos) : 0;
-        _stats.text = $"ALT  {d.Altitude:0} m\nSPD  {d.Vel.magnitude * 3.6f:0} km/h\nDST  {dist:0} m";
-        _center.text = low && Mathf.Repeat(Time.time, 1) < 0.6f ? Lang.T(Lang.LowBattery) : "";
+        float alt = d.Altitude, spd = d.Vel.magnitude * 3.6f;
+        var stats = (Shown(alt), Shown(spd), Shown(dist));
+        if (stats != _statsAt) { _statsAt = stats; _stats.text = $"ALT  {alt:0} m\nSPD  {spd:0} km/h\nDST  {dist:0} m"; }
+        var arming = Pilot.Arming;
+        var center = arming > 0 ? Lang.T(Lang.Detonate) : low && Mathf.Repeat(Time.time, 1) < 0.6f ? Lang.T(Lang.LowBattery) : "";
+        if (_center.text != center) _center.text = center;
         _center.alpha = 1;
 
         var loaded = d.Count > 0 && d.Load != 0;
@@ -227,19 +238,20 @@ public static class Osd
         {
             var icon = ItemDatabaseManager.ItemById(d.Load)?._uiData?._icon;
             if (_payloadIcon.texture != icon) _payloadIcon.texture = icon;
-            _payload.text = "×" + d.Count;
+            if (d.Count != _countAt) { _countAt = d.Count; _payload.text = "×" + d.Count; }
         }
-        var arming = Pilot.Arming;
         _arm.gameObject.SetActive(arming > 0);
         _armFill.rectTransform.sizeDelta = new Vector2(160 * arming, 8);
-        if (arming > 0) _center.text = Lang.T(Lang.Detonate);
         Marker(d, loaded);
     }
+
+    // A number as "{x:0}" writes it (halves away from zero; a small negative shows "-0").
+    static int Shown(float x) => (int)System.Math.Round(x, System.MidpointRounding.AwayFromZero) * 2 + (x < 0 ? 1 : 0);
 
     // Where something let go now would land: it keeps the drone's speed and falls to the ground under it.
     static void Marker(Drone d, bool loaded)
     {
-        var img = _marker.GetComponent<Image>();
+        var img = _markerImg;
         var cam = Pilot.FpvCam;
         if (!loaded || !cam) { img.color = Color.clear; _marker.GetChild(0).gameObject.SetActive(false); return; }
         var p = d.Belly;

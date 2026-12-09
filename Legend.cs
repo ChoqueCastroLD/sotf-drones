@@ -21,6 +21,9 @@ public static class Legend
     static readonly List<(GameObject row, TextMeshProUGUI key, TextMeshProUGUI what, RectTransform cap)> _rows = new();
     static float _alpha, _pulse;
     static string _sig;
+    // What the box shows depends only on these: rebuilt when one of them changes.
+    static int _state = -1;
+    static string[] _lang;
 
     public static Texture2D Icon(string name) => Assets.Tex(name);
 
@@ -30,6 +33,7 @@ public static class Legend
         _root = null;
         _rows.Clear();
         _sig = null;
+        _state = -1;
         _alpha = 0;
     }
 
@@ -209,7 +213,20 @@ public static class Legend
         _alpha = Mathf.MoveTowards(_alpha, want ? 1 : 0, dt * (want ? 3 : 6));
         _group.alpha = _alpha;
         if (!want) return;
-        if (Time.unscaledTime - _keysAt > 5) { _keysAt = Time.unscaledTime; _keys.Clear(); _sig = null; }
+        if (Time.unscaledTime - _keysAt > 5) { _keysAt = Time.unscaledTime; _keys.Clear(); _sig = null; _state = -1; }
+        var t = d == null ? Pilot.Target : null;
+        var state = d != null ? 1 | (d.Count > 0 ? 2 : 0)
+            : t == null ? 4 | (Fleet.CanLaunch ? 8 : 0)
+            : 16 | (t.Packing ? 32 : 0) | (t.Tossing ? 64 : 0) | (t.Count > 0 && t.Owner == Net.Me ? 128 : 0) | (int)t.Mode << 8;
+        var lang = Lang.Current;
+        if (state != _state || lang != _lang) { _state = state; _lang = lang; Lines(d, t); }
+        _pulse = Mathf.MoveTowards(_pulse, 0, dt * 2.5f);
+        var s = 1 + Mathf.Sin(_pulse * Mathf.PI) * 0.35f;
+        _iconRt.localScale = new Vector3(s, s, 1);
+    }
+
+    static void Lines(Drone d, Drone t)
+    {
         var map = Sons.Input.InputSystem.InputMapping.@default;
         var lines = new List<(string, string)>();
         string icon, title;
@@ -229,7 +246,6 @@ public static class Legend
         }
         else
         {
-            var t = Pilot.Target;
             if (t == null)
             {
                 icon = "drone";
@@ -257,9 +273,6 @@ public static class Legend
             _title.text = title;
             Rows(lines);
         }
-        _pulse = Mathf.MoveTowards(_pulse, 0, dt * 2.5f);
-        var s = 1 + Mathf.Sin(_pulse * Mathf.PI) * 0.35f;
-        _iconRt.localScale = new Vector3(s, s, 1);
     }
 
     public static string Mode(Mode m) => m switch

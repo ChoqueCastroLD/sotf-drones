@@ -246,25 +246,55 @@ public static class Fleet
         switch (_act)
         {
             case ActAttach: Payload.Attach(f, LocalPlayer.Inventory.RightHandItem._itemID); break;
-            case ActBattery:
-                LocalPlayer.Inventory.RemoveItem(Items.Batteries, 1, false, false, false, null, false);
-                Net.State(f, f.Load, f.Count, 1);
-                Fx.Click(f.Center3, 1.3f);
-                break;
             case ActPick: Net.PickAsk(f); break;
+            // (Two players at once: the host gives it to the first, so nothing is paid or taken twice.)
+            case ActBattery:
             case ActRepair:
-                LocalPlayer.Inventory.RemoveItem(Tape, 1, false, false, false, null, false);
-                Net.Fix(f);
-                Fx.Click(f.Center3, 1.1f);
+            case ActSalvage: Net.UseAsk(f, _act); break;
+        }
+    }
+
+    // Host: is it still a wreck, still hurt, still on a flat battery? Else someone was quicker.
+    public static bool Needs(Drone d, int act) => act switch
+    {
+        ActSalvage => d.Broken,
+        ActRepair => d.Broken || (!d.Flying && d.Hp < 0.99f),
+        ActBattery => !d.Broken && !d.Flying && d.Battery < 0.6f,
+        _ => false,
+    };
+
+    // The host said it is ours: pay the tape or battery, or take the parts.
+    public static void Used(int act, int load, int count, Vector3 at)
+    {
+        var inv = LocalPlayer.Inventory;
+        if (!inv) return;
+        switch (act)
+        {
+            case ActBattery:
+                inv.RemoveItem(Items.Batteries, 1, false, false, false, null, false);
+                Fx.Click(at, 1.3f);
+                break;
+            case ActRepair:
+                inv.RemoveItem(Tape, 1, false, false, false, null, false);
+                Fx.Click(at, 1.1f);
                 break;
             case ActSalvage:
-                var inv2 = LocalPlayer.Inventory;
-                inv2.AddItem(Board, 1, true, false, null);
-                inv2.AddItem(Wire, 1, true, false, null);
-                if (f.Load != 0 && f.Count > 0) inv2.AddItem(f.Load, f.Count, true, false, null);
-                Fx.Click(f.Center3, 0.7f);
-                Net.Remove(f);
+                inv.AddItem(Board, 1, true, false, null);
+                inv.AddItem(Wire, 1, true, false, null);
+                if (load != 0 && count > 0) inv.AddItem(load, count, true, false, null);
+                Fx.Click(at, 0.7f);
                 break;
+        }
+    }
+
+    // Host: what it does to the drone, on every machine.
+    public static void Apply(Drone d, int act)
+    {
+        switch (act)
+        {
+            case ActBattery: Net.State(d, d.Load, d.Count, 1); break;
+            case ActRepair: Net.Fix(d); break;
+            case ActSalvage: Net.Remove(d); break;
         }
     }
 
