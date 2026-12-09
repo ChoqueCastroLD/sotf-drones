@@ -57,9 +57,8 @@ public static class Payload
     {
         var inv = TheForest.Utils.LocalPlayer.Inventory;
         if (d == null || !inv || !Kinds.ContainsKey(item) || d.Load != 0 && d.Load != item || d.Count >= Max || inv.AmountOf(item) <= 0) return;
-        inv.RemoveItem(item, 1, false, false, false, null, false);
-        Net.State(d, item, d.Count + 1, d.Battery);
-        Fx.Click(d.Center3, 0.8f);
+        // The host decides, so two players loading the same drone at once both get theirs on (or keep it if it is full).
+        Net.UseAsk(d, Fleet.AttachAct(item));
     }
 
     public static bool Explosive(Drone d) => d != null && d.Count > 0 && Kinds.ContainsKey(d.Load);

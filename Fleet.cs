@@ -255,8 +255,12 @@ public static class Fleet
     }
 
     // Host: is it still a wreck, still hurt, still on a flat battery? Else someone was quicker.
-    public static bool Needs(Drone d, int act) => act switch
+    // Attaching carries the item in the act: ActAttach in the low bits, the item id above them.
+    public static int AttachAct(int item) => ActAttach | item << 4;
+
+    public static bool Needs(Drone d, int act) => (act & 15) switch
     {
+        ActAttach => !d.Broken && Payload.Kinds.ContainsKey(act >> 4) && (d.Load == 0 || d.Load == act >> 4) && d.Count < Payload.Max,
         ActSalvage => d.Broken,
         ActRepair => d.Broken || (!d.Flying && d.Hp < 0.99f),
         ActBattery => !d.Broken && !d.Flying && d.Battery < 0.6f,
@@ -268,8 +272,12 @@ public static class Fleet
     {
         var inv = LocalPlayer.Inventory;
         if (!inv) return;
-        switch (act)
+        switch (act & 15)
         {
+            case ActAttach:
+                inv.RemoveItem(act >> 4, 1, false, false, false, null, false);
+                Fx.Click(at, 0.8f);
+                break;
             case ActBattery:
                 inv.RemoveItem(Items.Batteries, 1, false, false, false, null, false);
                 Fx.Click(at, 1.3f);
@@ -290,8 +298,9 @@ public static class Fleet
     // Host: what it does to the drone, on every machine.
     public static void Apply(Drone d, int act)
     {
-        switch (act)
+        switch (act & 15)
         {
+            case ActAttach: Net.State(d, act >> 4, d.Count + 1, d.Battery); break;
             case ActBattery: Net.State(d, d.Load, d.Count, 1); break;
             case ActRepair: Net.Fix(d); break;
             case ActSalvage: Net.Remove(d); break;
