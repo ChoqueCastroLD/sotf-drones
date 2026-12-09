@@ -10,6 +10,8 @@ public class Data
     // The game forgets the controller if it was in the hands when saved: kept here too.
     public int Ctrl;
     public bool Held;
+    // The drones and controllers already taken from where Endnight left them (host only).
+    public List<string> Taken = new();
 }
 
 public class Saved
@@ -29,7 +31,7 @@ public static class Fleet
     static Transform _prompt;
     static Drone _focus;
     static int _act;
-    const int ActPick = 1, ActAttach = 2, ActBattery = 3, ActRepair = 4, ActSalvage = 5;
+    const int ActPick = 1, ActAttach = 2, ActBattery = 3, ActRepair = 4, ActSalvage = 5, ActProp = 6;
     public const int Tape = 419, Board = 416, Wire = 418;
     public static float Reach = 3.2f;
 
@@ -59,6 +61,7 @@ public static class Fleet
             if (Saved.Held) inv.TryEquip(Items.CtrlId, false, false, false);
         }
         if (Net.Client) { Saved = null; return; }
+        Props.Load(Saved.Taken);
         foreach (var s in Saved.Drones)
         {
             var d = new Drone { Id = NewId(), Owner = 0, Pos = new Vector3(s.X, s.Y, s.Z), Yaw = s.Yaw, Battery = s.Battery, Load = s.Load, Count = s.Count, Open = 0,
@@ -99,6 +102,7 @@ public static class Fleet
     {
         var inv = LocalPlayer.Inventory;
         var data = new Data { Ctrl = inv ? inv.AmountOf(Items.CtrlId) : 0, Held = Items.Holding };
+        if (!Net.Client) data.Taken = Props.Taken.ToList();
         // (A guest keeps only their controller: the drones are the host's world.)
         foreach (var d in All)
         {
@@ -187,7 +191,8 @@ public static class Fleet
         string text = null;
         var icon = 0;
         Texture tex = null;
-        if (LocalPlayer.IsInWorld && Pilot.Fpv == null && Camera.main && All.Count > 0)
+        Props.Prop prop = null;
+        if (LocalPlayer.IsInWorld && Pilot.Fpv == null && Camera.main && (All.Count > 0 || Props.All.Count > 0))
         {
             var cam = Camera.main.transform;
             var best = 0.45f;
@@ -200,9 +205,17 @@ public static class Fleet
                 var off = (to - cam.forward * along).magnitude;
                 if (off < best) { best = off; _focus = d; }
             }
+            prop = Props.Looked(cam, Reach, ref best);
+            if (prop != null) _focus = null;
         }
         var f = _focus;
-        if (f != null)
+        if (prop != null)
+        {
+            _act = ActProp;
+            tex = Assets.Tex(prop.Item == Items.CtrlId ? "controller" : "drone");
+            text = Lang.T(Lang.PickUp);
+        }
+        else if (f != null)
         {
             var held = LocalPlayer.Inventory.RightHandItem?._itemID ?? 0;
             var inv = LocalPlayer.Inventory;
@@ -241,12 +254,13 @@ public static class Fleet
                 text = Lang.T(Lang.PickUp);
             }
         }
-        Fx.Prompt(ref _prompt, f != null ? f.Center3 + Vector3.up * 0.25f : Vector3.zero, icon, tex, text);
+        Fx.Prompt(ref _prompt, prop != null ? prop.At + Vector3.up * 0.25f : f != null ? f.Center3 + Vector3.up * 0.25f : Vector3.zero, icon, tex, text);
         if (_act == 0 || !Sons.Input.InputSystem.InputMapping.@default.Take.WasPerformedThisFrame()) return;
         switch (_act)
         {
             case ActAttach: Payload.Attach(f, LocalPlayer.Inventory.RightHandItem._itemID); break;
             case ActPick: Net.PickAsk(f); break;
+            case ActProp: Net.PropAsk(prop.Key); break;
             // (Two players at once: the host gives it to the first, so nothing is paid or taken twice.)
             case ActBattery:
             case ActRepair:

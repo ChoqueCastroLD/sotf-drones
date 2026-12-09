@@ -9,10 +9,28 @@ public class DronesMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveReceiv
     public bool IncludeInPlayerSave => false;
     public Data Save() => Fleet.Save();
     public void Load(Data data) => Fleet.Load(data);
-    public void OnBeforeLoadSave() => Items.Register();
-
-    protected override void OnSdkInitialized()
+    public void OnBeforeLoadSave()
     {
+        Setup();
+        Items.Register();
+    }
+
+    bool _setup;
+
+    protected override void OnSdkInitialized() => Setup();
+
+    // (A dedicated server never calls OnSdkInitialized: it sets up here, and there is no player to wait for, the
+    // world being up is enough.)
+    protected override void OnGameStart()
+    {
+        Setup();
+        Core.Started = true;
+    }
+
+    void Setup()
+    {
+        if (_setup) return;
+        _setup = true;
         SonsSaveTools.Register(this);
         Items.Register();
         Core.Boot();

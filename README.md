@@ -17,6 +17,10 @@ Both are crafted on the inventory mat, from parts you already find on the island
 
 The drone and the controller are built from the drone and controller props found on the island.
 
+### Found on the island
+
+Endnight left a few drones and a controller lying around the island. Look at one and press **E** to take it, ready to fly. There are three drones and a controller at a camp in the west, and one more drone in a flat in one of the bunkers. Each can be taken once per world. In multiplayer the first player to press **E** gets it, and it is gone for everyone.
+
 ## The controller
 
 Equip the controller and you hold it in both hands, like the binoculars. Its little LCD screen shows the drone's state live: the link strength, the mode, the height, a compass needle pointing at the drone, how far away it is, and the battery and speed as stepped bars.
@@ -101,6 +105,7 @@ Look at a landed or hovering drone and press **E**: it stops its propellers, fol
 
 - In multiplayer each player can have their own drone out. Everyone sees every drone fly and every payload fall. A drone left behind by a player who leaves lands and can be flown or picked up by anyone.
 - Drones, their payloads, battery and damage are saved with your game. A drone still flying when you save is on the ground when you load.
+- Dedicated servers are supported: install the mod on the server and on every player.
 
 ## Console commands
 

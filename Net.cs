@@ -11,7 +11,7 @@ namespace Drones;
 public class Net : Packets.NetEvent
 {
     const byte HelloMsg = 1, SpawnMsg = 2, PoseMsg = 3, StateMsg = 4, PickAskMsg = 5, PickedMsg = 6, RemoveMsg = 7, DropMsg = 8, ClaimAskMsg = 9,
-        HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13, UseAskMsg = 14, UsedMsg = 15;
+        HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13, UseAskMsg = 14, UsedMsg = 15, PropAskMsg = 16, PropMsg = 17;
 
     public static readonly Net Event = new();
     public override string Id => "Drones_Net";
@@ -27,6 +27,8 @@ public class Net : Packets.NetEvent
         {
             if (_meAt == Time.frameCount) return _me;
             _meAt = Time.frameCount;
+            // (A dedicated server plays no one: it owns nothing and only passes things on.)
+            if (Core.Ds) return _me = 0;
             return _me = Online && LocalPlayer.Transform && LocalPlayer.Transform.GetComponent<BoltEntity>() is { } e && e.isAttached ? e.networkId.PackedValue : 1;
         }
     }
@@ -116,6 +118,33 @@ public class Net : Packets.NetEvent
         var p = Event.NewPacket(8, GlobalTargets.OnlyServer);
         p.Packet.WriteByte(PickAskMsg);
         p.Packet.WriteInt(d.Id);
+        Event.Send(p);
+    }
+
+    // One of the drones or controllers lying on the island: the host gives it to the first to ask.
+    public static void PropAsk(string key)
+    {
+        if (!Client) { PropTake(key, Me); return; }
+        var p = Event.NewPacket(64, GlobalTargets.OnlyServer);
+        p.Packet.WriteByte(PropAskMsg);
+        p.Packet.WriteString(key);
+        Event.Send(p);
+    }
+
+    static void PropTake(string key, ulong who)
+    {
+        if (string.IsNullOrEmpty(key) || !Props.Take(key)) return;
+        if (who == Me && who != 0) Props.Gone(key, true);
+        PropSend(key, who);
+    }
+
+    static void PropSend(string key, ulong who)
+    {
+        if (!Online) return;
+        var p = Event.NewPacket(80, GlobalTargets.Others);
+        p.Packet.WriteByte(PropMsg);
+        p.Packet.WriteString(key);
+        p.Packet.WriteULong(who);
         Event.Send(p);
     }
 
@@ -308,7 +337,22 @@ public class Net : Packets.NetEvent
         {
             case HelloMsg when !Client:
                 foreach (var d in Fleet.All) if (!d.Gone) Spawn(d, GlobalTargets.Others);
+                foreach (var k in Props.Taken) PropSend(k, 0);
                 break;
+            case PropAskMsg when !Client:
+            {
+                var key = packet.ReadString();
+                var who = PlayerOf(from);
+                if (who != 0) PropTake(key, who);
+                break;
+            }
+            case PropMsg when Client:
+            {
+                var key = packet.ReadString();
+                var who = packet.ReadULong();
+                Props.Gone(key, who == Me && who != 0);
+                break;
+            }
             case SpawnMsg:
             {
                 var d = new Drone { Id = packet.ReadInt(), Owner = packet.ReadULong(), Pos = V3(packet), Yaw = packet.ReadFloat(), Battery = packet.ReadFloat(), Load = packet.ReadInt(), Count = packet.ReadInt(), Open = packet.ReadFloat(), Mode = (Mode)packet.ReadByte(), Hp = packet.ReadFloat(), Wet = packet.ReadBool() };
@@ -427,7 +471,7 @@ public class Net : Packets.NetEvent
             case BoomMsg:
             {
                 var at = V3(packet);
-                Fx.Blast(at, false);
+                if (!Core.Ds) Fx.Blast(at, false);
                 if (!Client)
                 {
                     var p = Event.NewPacket(16, GlobalTargets.Others);
@@ -452,7 +496,7 @@ public class Net : Packets.NetEvent
                 var vel = V3(packet);
                 var yaw = packet.ReadFloat();
                 // (The host passes it to every client, the one who dropped it too: they already see theirs.)
-                if (who != Me) Payload.Fall(item, at, vel, yaw, false);
+                if (who != Me && !Core.Ds) Payload.Fall(item, at, vel, yaw, false);
                 if (!Client)
                 {
                     var p = Event.NewPacket(44, GlobalTargets.Others);

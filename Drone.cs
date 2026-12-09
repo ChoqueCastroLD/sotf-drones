@@ -446,7 +446,11 @@ public sealed class Drone
     void Sense(Transform player)
     {
         // (With something hanging underneath it sits on that, a little higher.)
-        Ground = (Physics.Raycast(Center3, Vector3.down, out var hit, 300, Core.Solid, QueryTriggerInteraction.Ignore) ? hit.point.y : Core.TerrainY(Pos)) + (Count > 0 ? Lift : 0);
+        var onSomething = Physics.Raycast(Center3, Vector3.down, out var hit, 300, Core.Solid, QueryTriggerInteraction.Ignore);
+        Ground = (onSomething ? hit.point.y : Core.TerrainY(Pos)) + (Count > 0 ? Lift : 0);
+        // Nothing under it and below the land: it fell out of the world (a save from before the ground was there).
+        // Back on top. (In a cave or a bunker there is always a floor under it.)
+        if (!onSomething && Pos.y < Ground - 0.5f) { Pos.y = Ground; Vel = Vector3.zero; }
         // (Looked up now and then, every frame once it is close to the surface.)
         if (Time.time > _waterAt || Pos.y - _water < 2)
         {
