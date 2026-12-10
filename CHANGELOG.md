@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+- Loading a game is about 2.5 seconds faster: the mod finds Endnight's drone props by walking the island's scene roots instead of searching every object in memory (twice).
+- Building the tree list for drone collisions no longer stalls single frames after loading; it works a few milliseconds per frame.
+
 ## 1.1.1
 - The drone and controller now lie flat on the backpack mat, in view on the gravel beside the tool rack, instead of under the shovel.
 - Their hitboxes match their shape, so pointing at them picks them (and not the club spot they were copied from, or their neighbours).

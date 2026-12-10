@@ -2,7 +2,7 @@
   "id": "Drones",
   "name": "Drones",
   "author": "sotf-mods.com",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Craft an FPV drone and its controller: fly it through its own camera, send it to hover, follow, orbit or watch from above, and drop grenades, molotovs and time bombs. It hits trees, breaks in crashes, drowns in water, and the cannibals notice it.",
   "loaderVersion": "0.8.6",
   "type": "Mod",

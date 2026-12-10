@@ -119,9 +119,9 @@ public static class Items
     {
         if (DroneTemplate && CtrlTemplate && DroneTemplate.GetComponentInChildren<MeshFilter>(true)?.sharedMesh) return true;
         Transform drone = null, ctrl = null;
-        foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+        foreach (var t in global::Drones.Props.Candidates())
         {
-            if (!t || !t.gameObject.scene.IsValid()) continue;
+            if (!t) continue;
             if (!drone && t.name == "DroneModel" && !t.GetComponent<MeshFilter>() && t.childCount > 0) drone = t;
             else if (!ctrl && t.name == "ControllerModel" && t.childCount > 0) ctrl = t;
             if (drone && ctrl) break;

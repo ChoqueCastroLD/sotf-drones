@@ -51,7 +51,7 @@ public static class Trees
 
     static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
 
-    // A few thousand a frame, so loading a game never stalls on it.
+    // A few milliseconds a frame, so loading a game never stalls on it.
     static IEnumerator Fill()
     {
         var gen = _grid;
@@ -64,6 +64,7 @@ public static class Trees
         _scale = new float[n];
         _kind = new int[n];
         _loc = new WorldObjectLocator[n];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < n; i++)
         {
             if (!_building || gen != _grid) yield break;
@@ -79,7 +80,7 @@ public static class Trees
                 list.Add(i);
             }
             catch (Exception e) { Core.Err(e); _kind[i] = -1; }
-            if (i % 4000 == 3999) yield return null;
+            if ((i & 255) == 255 && clock.ElapsedMilliseconds > 4) { yield return null; clock.Restart(); }
         }
         _ready = true;
         _building = false;

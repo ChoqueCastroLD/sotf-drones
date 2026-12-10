@@ -30,9 +30,9 @@ public static class Props
     public static void Scan()
     {
         All.Clear();
-        foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
+        foreach (var t in Candidates())
         {
-            if (!t || t.parent && t.parent.name is "DroneModel") continue;
+            if (!t) continue;
             int item;
             if (t.name == "DroneModel" && t.childCount == 1 && t.GetChild(0).name == "DroneModel") item = Items.DroneId;
             else if (t.name == "ControllerModel" && t.childCount > 0 && !t.parent) item = Items.CtrlId;
@@ -43,6 +43,24 @@ public static class Props
         }
         Core.Log($"{All.Count} drone props on the island");
         foreach (var p in All) if (Taken.Contains(p.Key)) Hide(p);
+    }
+
+    // Endnight's drone props are scene roots (story spots) or sit at a known spot in a bunker; looking only there
+    // skips a walk over the game's ~600k transforms (2+ s at load).
+    public static IEnumerable<Transform> Candidates()
+    {
+        for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (!scene.isLoaded) continue;
+            foreach (var go in scene.GetRootGameObjects())
+            {
+                var t = go.transform;
+                var name = t.name;
+                if (name is "DroneModel" or "ControllerModel") yield return t;
+                else if (name == "BunkerFInternal-Local" && t.Find("LAYOUT/TechApartment/DroneModel") is { } bunker) yield return bunker;
+            }
+        }
     }
 
     public static void Clear()
