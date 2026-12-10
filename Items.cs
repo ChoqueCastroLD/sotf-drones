@@ -24,8 +24,9 @@ public static class Items
     // Held up facing the eyes: fingers over the top edge behind it, thumbs on its face by the sticks.
     public static Vector3 HeldPos = new(0, -0.01f, 0.03f), HeldRot = new(130, 180, 0);
     public static float HeldScale = 1;
-    public static Vector3 DroneSlot = new(0.9f, 0, -0.35f), CtrlSlot = new(0.55f, 0, -0.35f);
-    public static float DroneInvScale = 1.3f, CtrlInvScale = 1.3f;
+    // Beside the club, on the gravel above the tool rack: in view as soon as the backpack opens, and clear of the shovel.
+    public static Vector3 DroneSlot = new(-0.04f, 0, 0.86f), CtrlSlot = new(-0.26f, 0, 0.73f);
+    public static float DroneInvScale = 0.5f, CtrlInvScale = 0.85f;
 
     static Transform _store;
     static readonly List<UnityEngine.Events.UnityEventBase> Pinned = new();
@@ -98,8 +99,8 @@ public static class Items
         Props(LocalPlayer.Inventory.InventoryProps);
         Dress(ItemDatabaseManager.ItemById(CtrlId)._heldPrefab, CtrlTemplate, Vector3.zero, Quaternion.identity, 1, false);
         Place();
-        Group(DroneId, DroneTemplate, DroneSlot, DroneInvScale, Quaternion.Euler(0, 180, 0));
-        Group(CtrlId, CtrlTemplate, CtrlSlot, CtrlInvScale, Quaternion.Euler(0, 180, 0));
+        Group(DroneId, DroneTemplate, DroneSlot, DroneInvScale, Quaternion.Euler(0, 165, 0));
+        Group(CtrlId, CtrlTemplate, CtrlSlot, CtrlInvScale, Quaternion.Euler(0, 205, 0));
         Recipes();
     }
 
@@ -169,14 +170,63 @@ public static class Items
         {
             for (var i = box.childCount - 1; i >= 0; i--) Object.DestroyImmediate(box.GetChild(i).gameObject);
             var m = Instance(template, box, box.gameObject.layer);
-            m.SetLocalPositionAndRotation(pos, rot);
+            m.localPosition = pos;
+            // Lying flat on the mat, whatever way the club's renderable is turned.
+            m.rotation = Quaternion.Euler(0, Frame(root).eulerAngles.y, 0) * rot;
             m.localScale = Vector3.one * scale;
-            foreach (var r in m.GetComponentsInChildren<MeshRenderer>(true))
+            foreach (var r in m.GetComponentsInChildren<MeshRenderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        if (hitbox) Fit(root);
+    }
+
+    static Transform Frame(Transform t)
+    {
+        var inv = t.GetComponentInParent<InventoryLayoutItemGroup>(true);
+        if (inv && inv.transform.parent) return inv.transform.parent;
+        var craft = t.GetComponentInParent<CraftingResultLayoutItemGroup>(true);
+        return craft && craft.transform.parent ? craft.transform.parent : t;
+    }
+
+    // The game only answers the mouse through the club's own colliders (they carry its mouse proxy, and the backpack
+    // turns them on near the cursor): the first box is fitted around our model, the rest shrunk to nothing. Without
+    // this the drone and controller took clicks where the club lies, and between them and their neighbours.
+    static void Fit(Transform hitbox)
+    {
+        var keep = hitbox.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == Container);
+        if (!keep) return;
+        BoxCollider main = null;
+        foreach (var c in hitbox.GetComponentsInChildren<Collider>(true))
+        {
+            if (c.transform.IsChildOf(keep)) { Object.Destroy(c); continue; }
+            if (!main && c.TryCast<BoxCollider>() is { } first) { main = first; continue; }
+            if (c.TryCast<BoxCollider>() is { } bc) bc.size = Vector3.zero;
+            else if (c.TryCast<CapsuleCollider>() is { } cc) { cc.radius = 0; cc.height = 0; }
+            else if (c.TryCast<SphereCollider>() is { } sc) sc.radius = 0;
+            else c.enabled = false;
+        }
+        if (!main) return;
+        var space = main.transform;
+        // The hidden club is turned the way a club lies; turned like our model, the box hugs it instead of standing
+        // up through its neighbours.
+        if (keep.childCount > 0 && !keep.IsChildOf(space)) space.rotation = keep.GetChild(0).rotation;
+        var b = new Bounds();
+        var any = false;
+        foreach (var f in keep.GetComponentsInChildren<MeshFilter>(true))
+        {
+            var mesh = f.sharedMesh;
+            if (!mesh || !f.GetComponent<MeshRenderer>() || !f.GetComponent<MeshRenderer>().enabled) continue;
+            var mb = mesh.bounds;
+            for (var i = 0; i < 8; i++)
             {
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (hitbox) r.gameObject.AddComponent<BoxCollider>();
+                var c = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) != 0 ? 1 : -1, (i & 2) != 0 ? 1 : -1, (i & 4) != 0 ? 1 : -1));
+                var p = space.InverseTransformPoint(f.transform.TransformPoint(c));
+                if (any) b.Encapsulate(p);
+                else { b = new Bounds(p, Vector3.zero); any = true; }
             }
         }
+        if (!any) return;
+        main.center = b.center;
+        main.size = b.size;
     }
 
     static void Props(InventoryProps props)
@@ -240,9 +290,10 @@ public static class Items
         static void Postfix(AssetReferenceRenderable __instance)
         {
             if (__instance.name != Hitbox) return;
-            var keep = __instance.transform.Find(Container);
+            var keep = __instance.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == Container);
             foreach (var r in __instance.GetComponentsInChildren<Renderer>(true))
                 if (!keep || !r.transform.IsChildOf(keep)) r.forceRenderingOff = true;
+            Fit(__instance.transform);
         }
     }
 
@@ -270,7 +321,7 @@ public static class Items
             if (!template) continue;
             if (ItemTools.GetCraftingResultLayoutItemGroup(id) is { } had)
             {
-                foreach (var r in had.GetComponentsInChildren<ItemRenderable>(true)) Dress(r.transform, template, Vector3.zero, Quaternion.Euler(0, 180, 0), 1.3f, true);
+                foreach (var r in had.GetComponentsInChildren<ItemRenderable>(true)) Dress(r.transform, template, Vector3.zero, Quaternion.Euler(0, 180, 0), id == DroneId ? 0.8f : 1.2f, true);
                 continue;
             }
             if (ItemTools.GetCraftingResultLayoutItemGroup(Club) is not { } club) continue;
@@ -282,7 +333,7 @@ public static class Items
                     tag._itemId = id;
                     tag._name = name;
                 }
-                Hitboxes(g.transform, id, template, 1.3f, Quaternion.Euler(0, 180, 0));
+                Hitboxes(g.transform, id, template, id == DroneId ? 0.8f : 1.2f, Quaternion.Euler(0, 180, 0));
             });
             result.name = name + "LayoutGroup";
             result.SetActive(true);

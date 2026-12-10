@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+- The drone and controller now lie flat on the backpack mat, in view on the gravel beside the tool rack, instead of under the shovel.
+- Their hitboxes match their shape, so pointing at them picks them (and not the club spot they were copied from, or their neighbours).
+- With QuickInventory 1.0.6 they get painted icons in the 2D inventory.
+
 ## 1.1.0
 - The drones and the controller Endnight left on the island can now be picked up: look at one and press E. There are three drones and a controller at a camp in the west, and one more drone in a bunker. In multiplayer the first player to press E gets it, everyone sees it gone, and the world remembers it.
 - Dedicated servers: the mod now runs on them. Before, the server did not load it at all, so drones could not be picked up after landing and nothing was saved. Flying, picking up, payloads, repairs, batteries, wrecks and the island's drones all work there now, and the server's save keeps them.
