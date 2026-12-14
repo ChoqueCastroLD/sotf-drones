@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+- Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
+- Multiplayer: picking up a drone or controller from the island, salvaging, taping and swapping batteries as a guest can no longer lose the item when a network message gets lost. Requests are sent again and never applied twice.
+- Multiplayer: a drone another player launched shows up even if its first message got lost.
+- Multiplayer: fixed the "exception thrown while handling lost packet" errors that could fill the log during heavy network traffic.
+- The host and every player need this version (the network messages changed).
+
 ## 1.1.2
 - Loading a game is about 2.5 seconds faster: the mod finds Endnight's drone props by walking the island's scene roots instead of searching every object in memory (twice).
 - Building the tree list for drone collisions no longer stalls single frames after loading; it works a few milliseconds per frame.

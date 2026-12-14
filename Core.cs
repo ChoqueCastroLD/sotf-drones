@@ -99,6 +99,7 @@ public static class Core
         Fx.Clear();
         Payload.Clear();
         Props.Clear();
+        Net.Clear();
     }
 
     static void Tick()
