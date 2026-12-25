@@ -5,24 +5,33 @@ namespace Drones;
 
 public class DronesMod : SonsMod, ICustomSaveable<Data>, IOnBeforeLoadSaveReceiver
 {
+    // Only on the official RedLoader (OfficialLoader.cs): on Modstoke the mod is not registered at all.
+    protected override void OnPreSupportModule() => OfficialLoader.Check("Drones");
+
     public string Name => "Drones";
     public bool IncludeInPlayerSave => false;
     public Data Save() => Fleet.Save();
     public void Load(Data data) => Fleet.Load(data);
     public void OnBeforeLoadSave()
     {
+        if (OfficialLoader.Missing) return;
         Setup();
         Items.Register();
     }
 
     bool _setup;
 
-    protected override void OnSdkInitialized() => Setup();
+    protected override void OnSdkInitialized()
+    {
+        if (OfficialLoader.Missing) return;
+        Setup();
+    }
 
     // (A dedicated server never calls OnSdkInitialized: it sets up here, and there is no player to wait for, the
     // world being up is enough.)
     protected override void OnGameStart()
     {
+        if (OfficialLoader.Missing) return;
         Setup();
         Core.Started = true;
     }

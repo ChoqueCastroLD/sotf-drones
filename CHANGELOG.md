@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.4
+- Runs only on the official RedLoader. On the Modstoke loader it now stays off and says so in the log: "This mod requires official RedLoader, you can install it using the SOTF Mods Launcher at https://sotf-mods.com/launcher".
+
 ## 1.1.3
 - Multiplayer: a player joining asks the host again (a few times) until everything has arrived, instead of missing it when the first answer gets lost.
 - Multiplayer: picking up a drone or controller from the island, salvaging, taping and swapping batteries as a guest can no longer lose the item when a network message gets lost. Requests are sent again and never applied twice.
