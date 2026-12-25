@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+- A drone that lands on a raft or houseboat now stays where it set down while the raft moves, instead of being left hanging in the air. A wreck lying on a raft goes along with it too.
+- Fixed: a grenade or other item hanging under a drone could keep its solid collider after a load. A raft the drone sat on ran into it, got stuck and could tip over.
+
 ## 1.1.4
 - Runs only on the official RedLoader. On the Modstoke loader it now stays off and says so in the log: "This mod requires official RedLoader, you can install it using the SOTF Mods Launcher at https://sotf-mods.com/launcher".
 

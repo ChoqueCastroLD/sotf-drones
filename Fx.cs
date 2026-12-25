@@ -1,3 +1,4 @@
+using RedLoader;
 using Sons.Gui.Input;
 using Sons.Items.Core;
 using SonsSdk;
@@ -137,10 +138,32 @@ public static class Fx
             go.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
         }
         root.localScale = Vector3.one * scale;
-        foreach (var c in root.GetComponentsInChildren<Collider>(true)) Object.Destroy(c);
+        Strip(root);
+        // The game loads an item's model on its own, a moment later when it is not in memory yet, and gives it its
+        // colliders then: stripped again once it is there. (Left on, they hung under the drone as something solid: a
+        // raft it sat on ran into them.)
+        if (!root.GetComponentInChildren<Renderer>(true)) Loaded(root).RunCoro();
+        return root;
+    }
+
+    static void Strip(Transform root)
+    {
+        foreach (var c in root.GetComponentsInChildren<Collider>(true)) { c.enabled = false; Object.Destroy(c); }
         foreach (var r in root.GetComponentsInChildren<Rigidbody>(true)) Object.Destroy(r);
         foreach (var r in root.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        return root;
+    }
+
+    static System.Collections.IEnumerator Loaded(Transform root)
+    {
+        for (var t = 0f; t < 15 && root; t += Time.unscaledDeltaTime)
+        {
+            yield return null;
+            if (!root || !root.GetComponentInChildren<Renderer>(true)) continue;
+            Strip(root);
+            yield return null;
+            if (root) Strip(root);
+            yield break;
+        }
     }
 
     // ---------------------------------------------------------------- the game's own smoke, sparks and blast

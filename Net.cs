@@ -313,7 +313,7 @@ public class Net : Packets.NetEvent
         if (!Online) return;
         var p = Event.NewPacket(64, Out);
         p.Packet.WriteByte(PoseMsg);
-        WritePose(p.Packet, d.Id, d.Pos, d.Vel, d.Yaw, d.Cam, d.Mode, d.Spinning, d.Open, d.Battery, d.Hp, d.Wet);
+        WritePose(p.Packet, d.Id, d.Pos, d.NetVel, d.Yaw, d.Cam, d.Mode, d.Spinning, d.Open, d.Battery, d.Hp, d.Wet);
         Event.Send(p);
     }
 

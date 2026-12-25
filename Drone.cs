@@ -54,6 +54,15 @@ public sealed class Drone
     Transform _smoke, _sparks;
     Vector3 _netPos, _netVel;
     float _netYaw, _netAt;
+    // The raft a landed drone sits on, and where on it: the raft carries it along (it has no weight of its own to ride on).
+    Transform _raft;
+    Vector3 _onRaft, _raftVel;
+    float _raftYaw;
+    Collider _under;
+    IntPtr _underAt;
+    bool _riding;
+    // What the others are told it moves at: a drone riding a raft goes with the raft, though it stands still on it.
+    public Vector3 NetVel => _riding ? _raftVel : Vel;
     Transform _load;
     int _loadShown = -1, _countShown = -1;
     FMOD.Studio.EventInstance _sound, _fan;
@@ -284,6 +293,8 @@ public sealed class Drone
         if (Gone || Carried(dt)) return;
         Sense(player);
         if (Broken) { Wreck(dt); return; }
+        if (Mode != Mode.Landed) Unmoor();
+        _riding = Mode == Mode.Landed && Ride(dt);
         // Unfold before the propellers turn; fold once they have stopped.
         var wantOpen = Packing ? 0 : 1;
         var wantSpin = Mode != Mode.Landed && Open > 0.98f && Battery > 0 ? 1 : 0;
@@ -386,7 +397,7 @@ public sealed class Drone
         if (self && Pos.y < _water + 0.35f && airborne) want.y = Mathf.Max(want.y, 2);
         var accel = Mode == Mode.Manual ? Accel : Accel * 0.6f;
         Vel = Vector3.MoveTowards(Vel, want, accel * dt);
-        Move(dt);
+        if (!_riding) Move(dt);
         if (Gone || Broken) return;
         if ((Mode == Mode.Land || Mode == Mode.Manual && Stick.y < -0.1f) && Pos.y - Ground < 0.06f && Vel.y <= 0.01f) Touchdown();
         Tilted(dt);
@@ -396,6 +407,14 @@ public sealed class Drone
     void Wreck(float dt)
     {
         Spinning = Mathf.MoveTowards(Spinning, 0, dt / 0.5f);
+        // Come to rest on a raft, it lies there while the raft moves.
+        if (_raft && Ride(dt))
+        {
+            _riding = true;
+            Vel = Vector3.zero;
+            Tilted(dt);
+            return;
+        }
         var under = Pos.y < _water;
         if (under) Vel = Vector3.MoveTowards(Vel, Vector3.down * 0.7f, 8 * dt);
         else Vel += Vector3.down * 9.81f * dt;
@@ -412,11 +431,13 @@ public sealed class Drone
             {
                 Vel = Vector3.zero;
                 if (low) Pos.y = Ground;
+                _riding = Ride(dt);
                 Tilted(dt);
                 return;
             }
         }
         _touch = false;
+        Unmoor();
         Move(dt);
         if (!Wet && Pos.y < _water - 0.05f) Wet = true;
         Tilted(dt);
@@ -447,6 +468,7 @@ public sealed class Drone
     {
         // (With something hanging underneath it sits on that, a little higher.)
         var onSomething = Physics.Raycast(Center3, Vector3.down, out var hit, 300, Core.Solid, QueryTriggerInteraction.Ignore);
+        _under = onSomething ? hit.collider : null;
         Ground = (onSomething ? hit.point.y : Core.TerrainY(Pos)) + (Count > 0 ? Lift : 0);
         // Nothing under it and below the land: it fell out of the world (a save from before the ground was there).
         // Back on top. (In a cave or a bunker there is always a floor under it.)
@@ -463,6 +485,36 @@ public sealed class Drone
         if (!Broken && !Gone && Center3.y < _water) Break(true);
         var d = player ? Vector3.Distance(player.position, Pos) : 0;
         Signal = Mathf.Clamp01(1 - (d - Range * 0.7f) / (Range * 0.3f));
+    }
+
+    // Landed on a raft: it stays where it sat down on the deck while the raft moves, until it takes off again. (Anchored
+    // once: what the ray finds under it afterwards flickers between the raft's parts, or misses them for a frame, and
+    // anchoring again each time let it slip back along the deck and off it. What is under it is looked at again only
+    // when that changes.)
+    bool Ride(float dt)
+    {
+        if (!_raft)
+        {
+            if (!_under || _under.Pointer == _underAt) return false;
+            _underAt = _under.Pointer;
+            for (var t = _under.transform; t; t = t.parent)
+                if (t.GetComponent<Sons.Gameplay.RaftController>()) { _raft = t; break; }
+            if (!_raft) return false;
+            _onRaft = _raft.InverseTransformPoint(Pos);
+            _raftYaw = Mathf.DeltaAngle(_raft.eulerAngles.y, Yaw);
+        }
+        var was = Pos;
+        Pos = _raft.TransformPoint(_onRaft);
+        Yaw = _raft.eulerAngles.y + _raftYaw;
+        if (dt > 0) _raftVel = (Pos - was) / dt;
+        return true;
+    }
+
+    void Unmoor()
+    {
+        _raft = null;
+        _underAt = IntPtr.Zero;
+        _riding = false;
     }
 
     // Moves along the velocity, sliding along whatever it touches. A hard knock is heard and felt.
