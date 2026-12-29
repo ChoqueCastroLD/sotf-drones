@@ -253,7 +253,7 @@ public static class Pilot
                 _pressAt = -1;
             }
         }
-        if (map.Take.WasPerformedThisFrame()) Exit(false);
+        if (TakeKey.Pressed()) Exit(false);
     }
 
     static void Place()

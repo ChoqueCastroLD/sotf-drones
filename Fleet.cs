@@ -192,7 +192,7 @@ public static class Fleet
         var icon = 0;
         Texture tex = null;
         Props.Prop prop = null;
-        if (LocalPlayer.IsInWorld && Pilot.Fpv == null && Camera.main && (All.Count > 0 || Props.All.Count > 0))
+        if (LocalPlayer.IsInWorld && Pilot.Fpv == null && !TakeKey.Busy && Camera.main && (All.Count > 0 || Props.All.Count > 0))
         {
             var cam = Camera.main.transform;
             var best = 0.45f;
@@ -255,7 +255,7 @@ public static class Fleet
             }
         }
         Fx.Prompt(ref _prompt, prop != null ? prop.At + Vector3.up * 0.25f : f != null ? f.Center3 + Vector3.up * 0.25f : Vector3.zero, icon, tex, text);
-        if (_act == 0 || !Sons.Input.InputSystem.InputMapping.@default.Take.WasPerformedThisFrame()) return;
+        if (_act == 0 || !TakeKey.Pressed()) return;
         switch (_act)
         {
             case ActAttach: Payload.Attach(f, LocalPlayer.Inventory.RightHandItem._itemID); break;

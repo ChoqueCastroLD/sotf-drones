@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.8
+- Fixed: picking up a drone, everything else you can do at one, and leaving its camera only reacted to a very quick tap of the key. A slower press works, too, now.
+- Fixed: with something to pick up right at a drone, one press could do both. The item goes first now.
+
 ## 1.1.7
 - Fixed: on some PCs the drone and controller recipes were missing for the whole session (an error about the crafting system in the log). The mod now waits for the game's crafting system and adds them as soon as it is there.
 - If one part of the drone setup fails when a world loads, the rest (your saved drones, the island props, the trees) still loads.
