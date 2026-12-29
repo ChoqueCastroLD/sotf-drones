@@ -13,7 +13,7 @@ Both are crafted on the inventory mat, from parts you already find on the island
 | Item | Ingredients |
 |---|---|
 | Drone | 1 circuit board, 2 wire, 1 duct tape, 1 battery pack |
-| Drone controller | 1 circuit board, 1 wire, 1 battery pack |
+| Drone controller | 1 circuit board, 1 battery pack, 2 sticks |
 
 The drone and the controller are built from the drone and controller props found on the island.
 
@@ -60,6 +60,8 @@ Left click with the controller in hand to see through the drone. Your body stays
 | **Left click** | Drop one payload |
 | **Hold left click** | Detonate everything on board, drone included |
 | **E** | Back to your body |
+
+The island comes alive around the drone, not only around your body: far camps show their tents, fires and cannibals, trees and grass are the real ones, and bombs hurt whoever is below. In multiplayer this works for every player.
 
 The camera view shows the mode, battery, signal, height, speed and distance, what the drone carries, and a marker where a drop would land. The link cuts out with a burst of static: when you leave, when the drone goes too far (signal fades past about 400 m, lost at 550 m) and when it is destroyed. If you take damage while flying, you snap back to your body.
 

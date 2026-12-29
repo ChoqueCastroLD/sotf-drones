@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6
+- **The island now loads around the drone.** Flying to a distant camp showed only its smoke. Now you see the tents, the cannibals, the real trees and the grass, and bombs hurt whoever is below. It works in single player, for guests in multiplayer and on dedicated servers.
+- **The drone controller has its own recipe:** 1 circuit board, 1 battery pack and 2 sticks. Its old parts were also part of the drone and of eight of the game's recipes, so the crafting mat could make the wrong thing.
+- Your body stays safely where it stood while you look through a faraway drone.
+
+If a drone still turns into a handheld radio, update Captives Colonies: its radio got a new recipe in 2.0.5.
+
+In multiplayer, update everyone and the server too.
+
 ## 1.1.5
 - A drone that lands on a raft or houseboat now stays where it set down while the raft moves, instead of being left hanging in the air. A wreck lying on a raft goes along with it too.
 - Fixed: a grenade or other item hanging under a drone could keep its solid collider after a load. A raft the drone sat on ran into it, got stuck and could tip over.

@@ -91,6 +91,7 @@ public static class Core
         if (!InGame) return;
         InGame = false;
         Pilot.Reset();
+        Eyes.Clear();
         Fleet.Close();
         Trees.Close();
         Hand.Clear();
@@ -113,6 +114,7 @@ public static class Core
         {
             if (Time.time >= _nextPlayers) RefreshPlayers();
             Fleet.Tick();
+            Eyes.Tick();
             return;
         }
         if (!LocalPlayer.Transform) return;
@@ -120,6 +122,7 @@ public static class Core
         Items.Tick();
         Pilot.Tick();
         Fleet.Tick();
+        Eyes.Tick();
         Payload.Tick();
     }
 

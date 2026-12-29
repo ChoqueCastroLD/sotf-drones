@@ -132,6 +132,7 @@ public static class Pilot
         _cam.gameObject.SetActive(true);
         _mask = _main.cullingMask;
         _main.cullingMask = 0;
+        Eyes.Open(d, _cam);
         Lock(true);
         Hud(false);
         Osd.Cut(0.45f);
@@ -143,6 +144,7 @@ public static class Pilot
         var d = Fpv;
         Fpv = null;
         _pressAt = -1;
+        Eyes.Shut();
         if (_cam) _cam.gameObject.SetActive(false);
         if (_main) _main.cullingMask = _mask;
         _main = null;
@@ -263,8 +265,10 @@ public static class Pilot
 
     public static void Late()
     {
+        Eyes.Hold();
         if (Fpv == null) return;
         Place();
+        Eyes.Look(Fpv);
         // (The game may let the body slide off: put back.)
         var me = LocalPlayer.Transform;
         if (me && (Core.Flat(me.position - _body)).sqrMagnitude > 0.01f) me.position = new Vector3(_body.x, me.position.y, _body.z);

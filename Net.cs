@@ -23,7 +23,7 @@ public class Net : Packets.NetEvent
 {
     const byte HelloMsg = 1, SpawnMsg = 2, PoseMsg = 3, StateMsg = 4, PickAskMsg = 5, PickedMsg = 6, RemoveMsg = 7, DropMsg = 8, ClaimAskMsg = 9,
         HurtMsg = 10, FixMsg = 11, BoomMsg = 12, StrikeMsg = 13, UseAskMsg = 14, UsedMsg = 15, PropAskMsg = 16, PropMsg = 17,
-        AckMsg = 18, AnsMsg = 19, WhoMsg = 20, DoneMsg = 21;
+        AckMsg = 18, AnsMsg = 19, WhoMsg = 20, DoneMsg = 21, EyesMsg = 22;
 
     const int Hellos = 5, Resends = 8, Burst = 25, MaxIds = 200;
     const float HelloAfter = 2, ResendAfter = 0.5f, AgainAfter = 0.3f;
@@ -409,6 +409,17 @@ public class Net : Packets.NetEvent
         Event.Send(p);
     }
 
+    // A guest looks through a drone's camera (said again now and then while they do), or stopped.
+    public static void Eyes(int id, bool on)
+    {
+        if (!Client || !Online) return;
+        var p = Event.NewPacket(6, GlobalTargets.OnlyServer);
+        p.Packet.WriteByte(EyesMsg);
+        p.Packet.WriteInt(id);
+        p.Packet.WriteBool(on);
+        Event.Send(p);
+    }
+
     // Host: the first to ask gets it.
     static void Picked(Drone d, ulong who, BoltConnection from)
     {
@@ -726,6 +737,13 @@ public class Net : Packets.NetEvent
             case ClaimAskMsg when !Client:
                 Own(Fleet.Find(packet.ReadInt()), PlayerOf(from), false, from);
                 break;
+            case EyesMsg when !Client:
+            {
+                var d = Fleet.Find(packet.ReadInt());
+                var on = packet.ReadBool();
+                if (d != null) Drones.Eyes.Heard(d, PlayerOf(from), on);
+                break;
+            }
             case PickedMsg when Client:
             {
                 var id = packet.ReadInt();

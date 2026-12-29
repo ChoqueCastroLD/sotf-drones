@@ -17,7 +17,7 @@ namespace Drones;
 public static class Items
 {
     public const int DroneId = 7480, CtrlId = 7481;
-    public const int Binoculars = 341, CircuitBoard = 416, Wire = 418, Tape = 419, Batteries = 527, Club = 477;
+    public const int Binoculars = 341, CircuitBoard = 416, Wire = 418, Tape = 419, Batteries = 527, Stick = 392, Club = 477;
     const string Container = "DronesModel", Hitbox = "DronesHitbox";
 
     // The controller in the hands: where it sits under the binoculars' renderable, so its screen faces the eyes.
@@ -314,8 +314,10 @@ public static class Items
         bool Known(int id) => recipes.Any(r => r._resultingItems.Count > 0 && r._resultingItems[0].Id == id);
         if (!Known(DroneId))
             new ItemTools.RecipeBuilder().AddIngredient(CircuitBoard, 1).AddIngredient(Wire, 2).AddIngredient(Tape, 1).AddIngredient(Batteries, 1).AddResult(DroneId).Animation(ItemTools.CraftAnimations.CraftedClub).BuildAndAdd();
+        // (The mat makes the first recipe whose parts are all on it. Board, battery and wire alone are part of eight of the
+        // game's recipes and of the drone itself, so none of ours may be made of only those. Two sticks: its thumbsticks.)
         if (!Known(CtrlId))
-            new ItemTools.RecipeBuilder().AddIngredient(CircuitBoard, 1).AddIngredient(Wire, 1).AddIngredient(Batteries, 1).AddResult(CtrlId).Animation(ItemTools.CraftAnimations.CraftedClub).BuildAndAdd();
+            new ItemTools.RecipeBuilder().AddIngredient(CircuitBoard, 1).AddIngredient(Batteries, 1).AddIngredient(Stick, 2).AddResult(CtrlId).Animation(ItemTools.CraftAnimations.CraftedClub).BuildAndAdd();
         foreach (var (id, template, name) in new[] { (DroneId, DroneTemplate, "Drone"), (CtrlId, CtrlTemplate, "DroneController") })
         {
             if (!template) continue;

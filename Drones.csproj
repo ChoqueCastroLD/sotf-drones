@@ -139,6 +139,7 @@
     <ItemGroup>
       <Reference Include="Sons.Environment"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Environment.dll</HintPath></Reference>
       <Reference Include="Sons.Ai.Vail"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Ai.Vail.dll</HintPath></Reference>
+      <Reference Include="AdvancedTerrainGrass"><HintPath>$(GameDir)\_RedLoader\Game\AdvancedTerrainGrass.dll</HintPath></Reference>
       <Reference Include="Sons.Areas"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Areas.dll</HintPath></Reference>
       <Reference Include="Sons.Animation.Mae"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Animation.Mae.dll</HintPath></Reference>
       <Reference Include="Sons.Save"><HintPath>$(GameDir)\_RedLoader\Game\Sons.Save.dll</HintPath></Reference>
