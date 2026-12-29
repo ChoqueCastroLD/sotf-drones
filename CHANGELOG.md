@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.7
+- Fixed: on some PCs the drone and controller recipes were missing for the whole session (an error about the crafting system in the log). The mod now waits for the game's crafting system and adds them as soon as it is there.
+- If one part of the drone setup fails when a world loads, the rest (your saved drones, the island props, the trees) still loads.
+
 ## 1.1.6
 - **The island now loads around the drone.** Flying to a distant camp showed only its smoke. Now you see the tents, the cannibals, the real trees and the grass, and bombs hurt whoever is below. It works in single player, for guests in multiplayer and on dedicated servers.
 - **The drone controller has its own recipe:** 1 circuit board, 1 battery pack and 2 sticks. Its old parts were also part of the drone and of eight of the game's recipes, so the crafting mat could make the wrong thing.

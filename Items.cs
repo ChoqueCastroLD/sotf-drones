@@ -101,7 +101,9 @@ public static class Items
         Place();
         Group(DroneId, DroneTemplate, DroneSlot, DroneInvScale, Quaternion.Euler(0, 165, 0));
         Group(CtrlId, CtrlTemplate, CtrlSlot, CtrlInvScale, Quaternion.Euler(0, 205, 0));
-        Recipes();
+        _recipesAt = 0;
+        _recipeTries = 0;
+        TryRecipes();
     }
 
     // The controller's pose in the hands (tunable while it is held).
@@ -308,6 +310,39 @@ public static class Items
         return copy;
     }
 
+    // The recipes go into the game's crafting system, which hangs under the player (InventorySystem/CraftingSystem, where
+    // the SDK looks for it). On one PC it was not there yet when the world started, and the drone and controller were
+    // missing from the crafting mat all session: until it is there, it is asked again every 2 seconds.
+    static float _recipesAt = -1;
+    static int _recipeTries;
+
+    static bool CraftingReady()
+    {
+#if DEBUG
+        // Test only: DRONES_TEST_NOCRAFT=n answers "not there" the first n times.
+        if (_testNoCraft-- > 0) return false;
+#endif
+        return LocalPlayer.Transform && LocalPlayer.Transform.Find("InventorySystem/CraftingSystem")
+            && GameState.CraftingSystem && GameState.CraftingSystem._recipeDatabase != null;
+    }
+#if DEBUG
+    static int _testNoCraft = int.TryParse(System.Environment.GetEnvironmentVariable("DRONES_TEST_NOCRAFT"), out var n) ? n : 0;
+#endif
+
+    static void TryRecipes()
+    {
+        if (_recipesAt < 0 || Time.time < _recipesAt) return;
+        if (!CraftingReady())
+        {
+            if (++_recipeTries == 1 || _recipeTries % 30 == 0) Core.Log($"crafting system not there yet (try {_recipeTries}): the drone recipes wait for it");
+            _recipesAt = Time.time + 2;
+            return;
+        }
+        _recipesAt = -1;
+        Recipes();
+        if (_recipeTries > 0) Core.Log($"drone recipes added after {_recipeTries} tries");
+    }
+
     static void Recipes()
     {
         var recipes = GameState.CraftingSystem._recipeDatabase._recipes.ToArray();
@@ -350,6 +385,7 @@ public static class Items
 
     public static void Tick()
     {
+        if (_recipesAt >= 0) TryRecipes();
         var an = LocalPlayer.Animator;
         if (!an) return;
         var id = an.GetInteger(IdHash);

@@ -76,14 +76,16 @@ public static class Core
     static void Enter()
     {
         InGame = true;
-        RefreshPlayers();
-        if (Ds) Items.Register();
-        else Items.Init();
-        Fleet.Open();
-        Props.Scan();
-        if (!Ds) Fx.Preload();
-        Trees.Build();
-        if (Net.Client) Net.Hello();
+        // Each step on its own: one that fails on an odd PC must not leave the others (the saved drones, the island
+        // props, the trees, the guest's hello) undone for the whole session.
+        Safe(RefreshPlayers);
+        if (Ds) Safe(Items.Register);
+        else Safe(Items.Init);
+        Safe(Fleet.Open);
+        Safe(Props.Scan);
+        if (!Ds) Safe(Fx.Preload);
+        Safe(Trees.Build);
+        if (Net.Client) Safe(Net.Hello);
     }
 
     static void Leave()
